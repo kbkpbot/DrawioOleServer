@@ -15,9 +15,10 @@ if ($Target -in @('Server', 'All')) {
   if ($LASTEXITCODE -ne 0) { throw 'Server build failed' }
 }
 if ($Target -in @('Tests', 'All')) {
-  & $csc @common /target:exe "/out:$out\DrawioOleServer.Tests.exe" `
-    "/r:$root\vendor\Microsoft.Web.WebView2.Core.dll" "/r:$root\vendor\Svg.dll" `
-    (Get-ChildItem "$root\tests\*.cs" | ForEach-Object FullName)
+  $sources = @(Get-ChildItem "$root\src\DrawioOleServer\*.cs") + @(Get-ChildItem "$root\tests\*.cs")
+  $sources = $sources | ForEach-Object FullName
+  & $csc @common /target:exe /main:RunTests "/out:$out\DrawioOleServer.Tests.exe" `
+    "/r:$root\vendor\Microsoft.Web.WebView2.Core.dll" "/r:$root\vendor\Svg.dll" @sources
   if ($LASTEXITCODE -ne 0) { throw 'Tests build failed' }
 }
 Copy-Item "$root\vendor\*.dll" $out -Force

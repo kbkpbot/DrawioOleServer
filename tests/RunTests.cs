@@ -1,0 +1,36 @@
+using System;
+using System.Reflection;
+
+static class RunTests
+{
+    static int Main(string[] args)
+    {
+        string suite = args.Length > 0 ? args[0] : "all";
+        var map = new System.Collections.Generic.Dictionary<string, string> {
+            { "com", "ComContract" }, { "storage", "StorageTests" },
+            { "preview", "PreviewTests" }, { "editor", "EditorTests" }, { "file", "PersistFileTests" }
+        };
+        string[] names = suite == "all"
+            ? new[] { "ComContract", "StorageTests", "PreviewTests", "EditorTests", "PersistFileTests" }
+            : new[] { map.ContainsKey(suite) ? map[suite] : suite };
+        int failed = 0;
+        foreach (string name in names)
+        {
+            Type t = Assembly.GetExecutingAssembly().GetType(name);
+            if (t == null) { Console.WriteLine("SKIP " + name + " (not yet written)"); continue; }
+            Console.WriteLine("--- " + name + " ---");
+            var m = t.GetMethod("Run", BindingFlags.Public | BindingFlags.Static);
+            if (m == null) { Console.WriteLine("FAIL " + name + " (no Run method)"); failed++; continue; }
+            int rc = (int)m.Invoke(null, null);
+            Console.WriteLine((rc == 0 ? "PASS " : "FAIL ") + name);
+            failed += rc;
+        }
+        Console.WriteLine(failed == 0 ? "ALL PASS" : ("FAILED " + failed));
+        return failed;
+    }
+
+    public static void Assert(bool cond, string message)
+    {
+        if (!cond) throw new Exception("ASSERT: " + message);
+    }
+}

@@ -1,14 +1,124 @@
 using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace DrawioOleServer
 {
     static class Program
     {
+        public static Guid CLSID = new Guid("9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13");
+        const string STA_PUMP_CLASS = "DrawioOleStaPump";
+        static IntPtr s_staPumpHwnd = IntPtr.Zero;
+        static int s_staThreadId = -1;
+        static int s_activeObjects = 0;
+        static int s_lockCount = 0;
+        static DrawioOleObject.WndProcDelegate s_staPumpProc;
+
+        public static void AddActiveObject(int delta)
+        {
+            Interlocked.Add(ref s_activeObjects, delta);
+            CheckExit();
+        }
+
+        public static void AddLock(bool add)
+        {
+            Interlocked.Add(ref s_lockCount, add ? 1 : -1);
+            CheckExit();
+        }
+
+        static void CheckExit()
+        {
+            if (Volatile.Read(ref s_staThreadId) >= 0 &&
+                Volatile.Read(ref s_activeObjects) == 0 &&
+                Volatile.Read(ref s_lockCount) == 0 &&
+                EditorWindow.ActiveWindowCount == 0)
+            {
+                Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, new IntPtr(-1));
+            }
+        }
+
+        static void InitStaPump()
+        {
+            s_staPumpProc = StaPumpWndProc;
+            Native.WNDCLASS wc = new Native.WNDCLASS();
+            wc.lpfnWndProc = Marshal.GetFunctionPointerForDelegate(s_staPumpProc);
+            wc.hInstance = Native.GetModuleHandle(null);
+            wc.lpszClassName = STA_PUMP_CLASS;
+            Native.RegisterClass(ref wc);
+            s_staPumpHwnd = Native.CreateWindowEx(0, STA_PUMP_CLASS, "StaPump", 0,
+                0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+        }
+
+        static IntPtr StaPumpWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
+        {
+            if (msg == Native.WM_RUN_ON_STA)
+            {
+                if (lParam == new IntPtr(-1)) { Native.PostQuitMessage(0); return IntPtr.Zero; }
+                GCHandle h = GCHandle.FromIntPtr(lParam);
+                var state = (Tuple<Action, ManualResetEventSlim>)h.Target;
+                h.Free();
+                try { state.Item1(); }
+                catch (Exception ex) { Log.Write("STA action exception: " + ex); }
+                finally { state.Item2.Set(); }
+                return IntPtr.Zero;
+            }
+            return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+        }
+
+        public static void RunOnSta(Action action)
+        {
+            if (s_staPumpHwnd == IntPtr.Zero) throw new InvalidOperationException("STA pump not initialized");
+            if (Thread.CurrentThread.ManagedThreadId == s_staThreadId) { action(); return; }
+            using (var done = new ManualResetEventSlim(false))
+            {
+                GCHandle h = GCHandle.Alloc(Tuple.Create(action, done));
+                try
+                {
+                    if (!Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, GCHandle.ToIntPtr(h)))
+                        throw new InvalidOperationException("PostMessage to STA pump failed");
+                    if (!done.Wait(TimeSpan.FromSeconds(60))) throw new TimeoutException("STA action timed out");
+                }
+                finally { if (h.IsAllocated) h.Free(); }
+            }
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
-            Console.WriteLine("DrawioOleServer stub");
+            Log.Write("=== EXE START pid=" + Process.GetCurrentProcess().Id + " args=" + string.Join(" ", args) + " ===");
+            int hr = Native.CoInitializeEx(IntPtr.Zero, Native.COINIT_APARTMENTTHREADED);
+            if (hr < 0) return hr;
+            s_staThreadId = Thread.CurrentThread.ManagedThreadId;
+            InitStaPump();
+            uint reg;
+            hr = Native.CoRegisterClassObject(ref CLSID, new DrawioClassFactory(),
+                Native.CLSCTX_LOCAL_SERVER, Native.REGCLS_MULTIPLEUSE, out reg);
+            Log.Write("CoRegisterClassObject=0x" + hr.ToString("X8"));
+            if (hr < 0) return hr;
+            Native.MSG msg;
+            while ((hr = Native.GetMessage(out msg, IntPtr.Zero, 0, 0)) > 0)
+            {
+                Native.TranslateMessage(ref msg);
+                Native.DispatchMessage(ref msg);
+            }
+            Native.CoRevokeClassObject(reg);
+            Native.CoUninitialize();
+            Log.Write("=== EXE EXIT ===");
             return 0;
+        }
+    }
+
+    static class Log
+    {
+        public static readonly string Path = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            @"Temp\opencode\drawio-ole-server.log");
+        public static void Write(string text)
+        {
+            try { System.IO.File.AppendAllText(Path, DateTime.Now.ToString("HH:mm:ss.fff") + " ["
+                + Thread.CurrentThread.ManagedThreadId + "] " + text + "\r\n"); }
+            catch { }
         }
     }
 }
