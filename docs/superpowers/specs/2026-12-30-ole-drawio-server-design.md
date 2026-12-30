@@ -39,7 +39,7 @@
 │  │ IOleObject         │  │ IPersistStorage    │  │ IViewObject2::Draw │  │
 │  │ IDataObject        │  │ IPersistFile       │  │ CF_ENHMETAFILE     │  │
 │  │ IEnumFORMATETC     │  │ IStorage 流读写    │  │ CF_METAFILEPICT    │  │
-│  │ IEnumOLEVERB       │  │ <DiagramXml>       │  │ PNG → EMF/WMF      │  │
+│  │ IEnumOLEVERB       │  │ <DiagramXml>       │  │ SVG.NET → EMF/WMF  │  │
 │  └─────────┬──────────┘  │ <PreviewPng/Emf>   │  └─────────▲──────────┘  │
 │            │             └─────────▲──────────┘            │             │
 │            │ DoVerb(PRIMARY/OPEN)  │ 保存回流               │ export 事件  │
@@ -149,13 +149,26 @@
 
 ## 6. 预览渲染与格式转换
 
-分两阶段：
+通过 `IPreviewConverter` 接口抽象，默认采用**进程内 SVG.NET 真矢量 EMF**，并保留 PNG-in-EMF 作为回退。用户无需安装 Inkscape、Java 或 LibreOffice 等外部软件。
 
-- **第一阶段（默认实现）**：编辑器的 `{action:'export', format:'png', scale:2}` 得到 PNG。
-  - 生成 EMF：`CreateEnhMetaFile` + GDI+ 将 PNG 绘制到 EMF DC（EMF 容器内嵌位图），`GetEnhMetaFileBits` 得到字节数组供 `CF_ENHMETAFILE` 与 `IViewObject2::Draw`。
-  - 生成 WMF/`METAFILEPICT`：`CreateMetaFile` + `CreateDIBSection` + `StretchDIBits`，`CloseMetaFile` 得 `HMETAFILE`，装入 `HGLOBAL` 的 `METAFILEPICT` 结构返回 `CF_METAFILEPICT`（PowerPoint 刷新 `media/image*.emf` 使用此格式）。
-  - 优点：零外部依赖、稳定、与 draw.io 导出完全一致。
-- **第二阶段（可选增强）**：将 draw.io 的 `{action:'export', format:'svg'}` 输出转换为**真矢量 EMF/WMF**，以匹配 Visio 矢量清晰度。优先调研复用 `jgraph/drawio` 项目的 EMF 转换组件（其 Docker 镜像已用于 VSDX 导出），避免自研 SVG 路径解析。第一阶段接口预留 `IPreviewConverter`，切换实现不影响 OLE 层。
+### 6.1 主路径：SVG.NET → 真矢量 EMF/WMF
+
+- 编辑器导出 `{action:'export', format:'svg'}`；SVG 输出自带 `<switch><foreignObject>…<text>…</switch>` 结构。
+- **SVG 预处理（必需）**：
+  1. 移除所有 `<foreignObject>` 节点，使 `<switch>` 中的原生 `<text>` 回退分支成为首选；同时移除末尾的 `Text is not SVG - cannot display` 提示 `<switch>`。此步骤也可在编辑器侧设置 `mxClient.NO_FO = true` 辅助，但以 XML 预处理为准。
+  2. 从 `viewBox` 读取宽高，显式设置 `SvgDocument.Width` / `Height`（像素）与 `ViewBox`，避免 SVG.NET 的百分比默认值导致 `ScaleTransform` 无效。
+- 使用 **SVG.NET 3.4.8**（MS-PL 许可）在进程内绘制到 `System.Drawing.Imaging.Metafile`（`EmfType.EmfOnly`，显式矩形边界），`doc.Draw(g, new SizeF(w, h))` 记录 GDI+ 矢量指令；`GetEnhMetaFileBits` 得到 EMF 字节。
+- `CF_METAFILEPICT` 由同一 SVG 渲染器录制到 `CreateMetaFile` 的 WMF DC，或通过 EMF 播放转换；PowerPoint 刷新 `media/image*.emf` 使用此格式。
+- **随包依赖**（均为 DLL，无需用户另装软件）：`Svg.dll`、`ExCSS.dll`（4.2.3）、`System.Memory.dll`（4.0.1.2）、`System.Runtime.CompilerServices.Unsafe.dll`（4.0.4.1）。缺少后两者时 `SvgUnitConverter` 会静默失败、所有几何属性变为 0 并渲染空白，安装器与启动自检必须确保这四个 DLL 同目录存在。
+- **已验证**：真实 draw.io SVG 经预处理后生成 4412 字节 EMF，回渲检查圆角矩形与 "Hello draw.io OLE" 文字均正确。
+
+### 6.2 回退路径：PNG-in-EMF
+
+当 SVG 解析或矢量转换失败（如含不支持的 SVG 特性）时，回退到 `{action:'export', format:'png', scale:2}`：
+
+- 生成 EMF：`CreateEnhMetaFile` + GDI+ 将 PNG 绘制到 EMF DC（EMF 容器内嵌位图）。
+- 生成 `CF_METAFILEPICT`：`CreateMetaFile` + `CreateDIBSection` + `StretchDIBits`，装入 `HGLOBAL` 的 `METAFILEPICT` 结构。
+- 保证任何图形都能产出有效预览，不因转换器限制而阻断保存。
 
 `IDataObject::GetData` 每次调用都新建 `HENHMETAFILE` 或 `HGLOBAL`（`pUnkForRelease = null`，由调用方释放），不复用跨调用 GDI 句柄。
 
@@ -197,7 +210,7 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 
 ## 8. 安装、安全与分发
 
-- 安装目录包含：`DrawioOleServer.exe`、解包的 `webapp/`（约 72 MB，来自 draw.io Desktop v24.2.5 Apache-2.0）、`WebView2Loader.dll`、`Microsoft.Web.WebView2.Core.dll`、`LICENSE`（Apache-2.0）与 `NOTICE` 署名。
+- 安装目录包含：`DrawioOleServer.exe`、解包的 `webapp/`（约 72 MB，来自 draw.io Desktop v24.2.5 Apache-2.0）、`WebView2Loader.dll`、`Microsoft.Web.WebView2.Core.dll`、预览转换依赖（`Svg.dll` MS-PL、`ExCSS.dll`、`System.Memory.dll`、`System.Runtime.CompilerServices.Unsafe.dll`）、`LICENSE` 与 `NOTICE` 署名（含 Apache-2.0 与 MS-PL 许可文本）。
 - 注册：安装器写 `HKLM\Software\Classes`；若以普通用户运行，可回退到 `HKCU\Software\Classes`（COM 同样识别）。卸载时按 CLSID 与 ProgID 精确清理。
 - 位数：默认 x64；若目标环境存在 32 位 Office，另编译 x86 版本并按 Office 位数安装（进程外 COM 跨位数可通信，但本地服务器与加载的 WebView2Loader 位数需一致）。
 - 虚拟主机名映射只暴露安装目录内的 `webapp` 静态文件，无网络监听端口；编辑器 URL 由本地构造，不接受外部输入。
@@ -218,7 +231,7 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 
 1. **单元测试**：XML 压缩/解压、流布局读写、`xmlpng` 解析、HIMETRIC 换算、EMF/WMF 生成有效性（检查 EMF 头与 PlayEnhMetaFile 返回值）。
 2. **COM 契约测试**：`CoCreateInstance` 查询全部接口、`EnumFormatEtc`、`EnumVerbs`、`OleCreate` 与 `IPersistStorage`/`IPersistFile` 往返。
-3. **PowerPoint 集成测试（自动化）**：插入对象 → 校验 `oleObject*.bin` 与 `media/image*.emf` → `DoVerb(PRIMARY)` → 独立窗口出现 → 触发 `save/export` → 保存 pptx → 校验 `media/image*.emf` 字节更新且与导出 PNG 对应 → 重新打开校验 XML 与预览。
+3. **PowerPoint 集成测试（自动化）**：插入对象 → 校验 `oleObject*.bin` 与 `media/image*.emf` → `DoVerb(PRIMARY)` → 独立窗口出现 → 触发 `save/export` → 保存 pptx → 校验 `media/image*.emf` 字节更新且与导出 SVG/PNG 对应 → 重新打开校验 XML 与预览。
 4. **Word 集成测试**：因本机 Word 自动化 `AddOLEObject` 存在环境阻塞，采用 UI「插入 → 对象」与剪贴板粘贴验证；重点检查内联对象显示、双击弹窗、保存回流与版式缩放。
 5. **无服务器查看验证**：卸载注册后打开已保存的 docx/pptx，确认 EMF 预览正常显示且无「对象无法激活」错误。
 6. **离线与合规验证**：抓包/日志确认无外部网络请求；检查随附许可与署名文件。
@@ -229,10 +242,10 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 | --- | --- | --- |
 | P1 COM 与存储 | 类工厂、注册、`IOleObject`/`IPersistStorage`/`IDataObject`/`IViewObject2`、CFB 流读写 | COM 契约测试 + PPT 插入/保存/重开 |
 | P2 编辑器窗口与协议 | STA 窗口、WebView2、虚拟主机名映射、embed shim、save/export 回流 | PPT 双击弹窗 + 预览更新 |
-| P3 预览与剪贴板 | PNG→EMF/WMF、`CF_METAFILEPICT`、`IPersistFile`、`CF_EMBEDDEDOBJECT` | PPT/Word 粘贴与预览刷新测试 |
+| P3 预览与剪贴板 | SVG.NET 真矢量 EMF/WMF + PNG 回退、`CF_METAFILEPICT`、`IPersistFile`、`CF_EMBEDDEDOBJECT` | PPT/Word 粘贴与预览刷新测试 |
 | P4 安装与打磨 | 安装器、配置注入、错误处理、署名、Word UI 验证 | 干净环境部署测试 |
 
 **范围裁剪与后续增强：**
-1. 第一阶段发布以「PNG 封装 EMF/WMF 预览」为准，满足完整编辑与保存回流链路；「SVG → 真矢量 EMF」列为 P4 之后的增强，需先验证 draw.io EMF 转换组件的复用可行性，不作为发布门槛。
+1. 第一阶段发布即支持「SVG.NET 进程内真矢量 EMF/WMF」主路径，并以 PNG-in-EMF 作为兼容性回退；用户无需安装 Inkscape / Java / LibreOffice 等外部软件。注：draw.io Docker 镜像中的 EMF 转换用于 EMF → SVG（VSDX 导入），不用于本方向。
 2. 第一阶段仅交付 x64 服务器；32 位 Office 支持通过同一代码库增编 x86 版本实现，列为后续增强。
 3. 第一阶段通过 Word/PPT「插入 → 对象」与 `IPersistFile`（由文件创建 `.drawio`）创建对象；`CF_EMBEDDEDOBJECT` 剪贴板粘贴与配套的「复制为 OLE 对象」小工具安排在 P3/P4，不作为 MVP 必需。
