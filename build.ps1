@@ -1,0 +1,24 @@
+param([string]$Target = 'All')
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$out = Join-Path $root 'out'
+New-Item -ItemType Directory -Force $out | Out-Null
+$ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2'
+$csc = 'C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\Roslyn\csc.exe'
+$common = @('/nologo', '/nostdlib+', '/platform:x64',
+  "/r:$ref\mscorlib.dll", "/r:$ref\System.dll", "/r:$ref\System.Core.dll",
+  "/r:$ref\System.Drawing.dll", "/r:$ref\System.Web.Extensions.dll", "/r:$ref\System.Xml.Linq.dll")
+if ($Target -in @('Server', 'All')) {
+  & $csc @common /target:winexe "/out:$out\DrawioOleServer.exe" `
+    "/r:$root\vendor\Microsoft.Web.WebView2.Core.dll" "/r:$root\vendor\Svg.dll" `
+    (Get-ChildItem "$root\src\DrawioOleServer\*.cs" | ForEach-Object FullName)
+  if ($LASTEXITCODE -ne 0) { throw 'Server build failed' }
+}
+if ($Target -in @('Tests', 'All')) {
+  & $csc @common /target:exe "/out:$out\DrawioOleServer.Tests.exe" `
+    "/r:$root\vendor\Microsoft.Web.WebView2.Core.dll" "/r:$root\vendor\Svg.dll" `
+    (Get-ChildItem "$root\tests\*.cs" | ForEach-Object FullName)
+  if ($LASTEXITCODE -ne 0) { throw 'Tests build failed' }
+}
+Copy-Item "$root\vendor\*.dll" $out -Force
+if (-not (Test-Path "$out\webapp")) { Copy-Item "$root\webapp" "$out\webapp" -Recurse }
