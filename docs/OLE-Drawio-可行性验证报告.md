@@ -58,10 +58,44 @@
 - **数据闭环**：OLE 复合文档中的 `DiagramXml` 与预览图流、`IDataObject` 的有效 `CF_ENHMETAFILE`/`CF_METAFILEPICT`、`IPersistStorage::Save` 与 `IAdviseSink::OnViewChange`、WebView2 ↔ draw.io 的 XML 双向桥接与脏标记，均留待正式设计。
 - **交互细节**：键盘/加速键路由（`TranslateAccelerator`）、焦点切换、`SetObjectRects` 缩放、DPI 适配。
 
-## 5. 后续设计要点（建议）
+## 5. 网络方案调研与借鉴
+
+### 5.1 draw.io 官方 embed 模式（协议层直接复用）
+
+- 资料：[jgraph/drawio-integration](https://github.com/jgraph/drawio-integration)、[Embed mode 参考](https://www.drawio.com/docs/reference/embed-mode)、[Embedding 示例](https://www.drawio.com/docs/tutorials/embedding-walkthrough)。
+- 机制：宿主以 `?embed=1&proto=json`（可选 `configure=1`）加载编辑器，通过 `postMessage` 交换 JSON：
+  - 编辑器 → 宿主 `{event:'init'}`，宿主回 `{action:'load', xml:'...'}`；
+  - 用户保存 → `{event:'save', xml:'...'}`（`autosave:1` 时另有 `{event:'autosave'}`），退出 → `{event:'exit', modified}`；
+  - 宿主可发 `{action:'export', format:'xmlpng'|'png'|'svg'}`，一次拿回**预览图 + 内嵌 XML**。
+- **本地可行性线索**：从本机 `app.asar` 解包出的 `js/app.min.js` 中已检索到 `embed=1`、`proto=json`、`xmlpng`、`event:"init"`、`saveAndExit` 等标识，说明离线 webapp 自带该协议，WebView2 桥接不必魔改 draw.io 或依赖其内部 API。官方注明 embed 模式「仅在 `embed.diagrams.net` 上受支持」，因此**从本地回环 HTTP 服务跑通完整 `init → load → save/export` 流程**应作为下一轮小验证。
+- `configure=1` / `configure` 事件可用于注入配置，关闭实测出现的首次 "Save diagrams to" 存储选择框与云同步入口。
+
+### 5.2 draw.io 原生「XML 嵌在 PNG 中」（`xmlpng`）
+
+- 资料：[XML in PNG](https://drawio.com/docs/manual/export/xml-in-png/)。
+- draw.io 导出的 PNG 可在 tEXt 块（键名 `drawio`）中携带压缩后的图 XML，一张 PNG 同时是可见预览与可编辑源文件。
+- **借鉴**：OLE 复合文档除独立的 `DiagramXml` 流外，预览图可直接采用 `xmlpng` 产物；在没有安装我们 OLE 服务器的机器上，Office 仍能显示正确图形（降级为静态图），安装后可就地编辑，兼顾独立分发与可编辑性。
+
+### 5.3 `samartzidis/OfficeDrawIo`（最接近的开源实现，Apache-2.0）
+
+- 仓库：https://github.com/samartzidis/OfficeDrawIo
+- 路线是 **COM 加载项 + 图片**，而非 OLE：
+  - 将 draw.io 可编辑 PNG 以 basE91 编码、加前缀 `office-drawio:`，存入 Word/PPT 图片形状的 `Title`（替代文本）；
+  - Word 通过 `Application.WindowBeforeDoubleClick` 捕获双击；PPT 无对应事件，使用全局鼠标钩子 `Gma.System.MouseKeyHook`；
+  - 双击时解码 PNG 到临时目录，启动 `draw.io.exe <file.png>`，用 `FileSystemWatcher` 监听保存后删除旧形状、按原位与旋转重新插入新图。
+- **可借鉴**：文档内嵌负载的简化思路、PPT 双击劫持方式（OLE 路线不需要）、外部编辑器变更监听。
+- **其痛点正是本方案优势**：必须安装加载项才能编辑（他人只能看图）；README 明确指出杀软/Defender 常拦截 Office 启动 `draw.io.exe`（`Access is denied`），需添加排除项；draw.io 自动保存会导致 PPT 图片偶发消失；basE91 使负载膨胀且 v1/v2 格式不兼容。
+
+### 5.4 官方 Office 加载项与其他参考
+
+- [draw.io 官方 Office 加载项](https://www.drawio.com/docs/integrations/microsoft/microsoft-office-diagrams/)（AppSource `WA200000113`）：插入渲染图片，通过功能区 `Edit Selected` 打开外部编辑器、`Update Selected/Update All` 手动刷新，**不是就地激活**。可见真正的 OLE 就地编辑是本项目差异化所在。
+- [Microsoft Learn：Implementing In-Place Activation](https://learn.microsoft.com/en-us/windows/win32/com/implementing-in-place-activation)：确认本地服务器（EXE）就地激活时，就地窗口属于服务器进程、父窗口属于容器进程，输入由服务器消息循环分发——与 Spike 结论一致；另可关注 `IOleInPlaceSiteEx::OnInPlaceActivateEx` 减少激活重绘，以及复合菜单合并（`InsertMenus`/`SetMenu`）行为。
+- 矢量预览：[SVG → Word 取消组合 → PPT](https://qiita.com/Ping/items/aeaa378fedb7d6a5cf95) 步骤繁琐且渐变等效果会丢失；[jgraph/drawio Docker 镜像](https://github.com/fjudith/docker-draw.io) 带 EMF 转换支持（用于 VSDX 导出），后续若要 Office 原生矢量预览可调研复用，而非自研 SVG → EMF。
+
+## 6. 后续设计要点（建议）
 
 1. 以 **方案 A** 立正式设计规格并拆分模块：COM/OLE 宿主、STA 窗口与 WebView2 承载、draw.io 配置与 XML 桥接、预览渲染与 OLE 存储持久化、安装注册。
-2. 通过 `PreConfig.js` / `DRAWIO_CONFIG` 关闭云同步与首次存储选择框，定制仅保留本地保存/导出入口。
-3. 预览图先用高分辨率 PNG 起步；如需 Word/PPT 无损缩放，再评估 SVG → EMF 转换。
+2. XML 桥接优先采用官方 `embed=1&proto=json` 的 `postMessage` 协议（先验证本地 HTTP 承载能否完整跑通 `init → load → save/export`）；通过配置关闭云同步与首次存储选择框。
+3. 预览图先用高分辨率 PNG（优先 `xmlpng`，XML 与图像同源）；如需 Word/PPT 无损缩放，再评估复用 draw.io 的 SVG → EMF 转换能力。
 4. 注册方式：安装器写 `HKLM\Software\Classes`（需管理员）或每用户 `HKCU\Software\Classes`（免管理员）；两者都必须包含 `InprocHandler32=ole32.dll`。
 5. 分发时随附 `WebView2Loader.dll`、`Microsoft.Web.WebView2.Core.dll` 与解包的 draw.io webapp，并保留 Apache-2.0 许可与署名文件。
