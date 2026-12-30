@@ -89,6 +89,12 @@ namespace DrawioOleServer
             catch (Exception ex) { Program.LogWrite("SaveObject failed: " + ex.Message); }
         }
 
+        internal void NotifyEditorClosed()
+        {
+            Program.LogWrite("NotifyEditorClosed");
+            NotifyChanged();
+        }
+
         void MarkClosed()
         {
             if (m_closed) return;
@@ -119,11 +125,22 @@ namespace DrawioOleServer
         public int DoVerb(int iVerb, IntPtr lpmsg, IOleClientSite pActiveSite, int lindex, IntPtr hwndParent, IntPtr lprcPosRect)
         {
             Program.LogWrite("DoVerb " + iVerb);
+            Program.NoteActivity();
             if (pActiveSite != null) m_site = pActiveSite;
             if (iVerb == Native.OLEIVERB_PRIMARY || iVerb == Native.OLEIVERB_OPEN ||
                 iVerb == Native.OLEIVERB_INPLACEACTIVATE || iVerb == Native.OLEIVERB_UIACTIVATE)
             {
-                EditorWindow.Open(this);
+                IntPtr ownerHwnd = hwndParent;
+                if (ownerHwnd == IntPtr.Zero && m_site != null)
+                {
+                    try
+                    {
+                        IOleInPlaceSite site = (IOleInPlaceSite)m_site;
+                        site.GetWindow(out ownerHwnd);
+                    }
+                    catch { ownerHwnd = IntPtr.Zero; }
+                }
+                EditorWindow.Open(this, ownerHwnd);
                 return Native.S_OK;
             }
             if (iVerb == Native.OLEIVERB_SHOW) return Native.S_OK;

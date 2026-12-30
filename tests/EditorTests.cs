@@ -36,6 +36,28 @@ static class EditorTests
         RunTests.Assert(!EditorWindow.IsOpen(obj), "Editor window should close on SC_CLOSE");
         RunTests.Assert(!IsWindow(hwnd), "Editor HWND should be destroyed");
         Console.WriteLine("  OK editor closes via SC_CLOSE");
+
+        // Reopen the same object after closing via X, with modified content
+        string modXml = obj.DiagramXml.Replace("Hello draw.io OLE", "Reopened Diagram");
+        obj.SimulateEditorSave(modXml);
+        ((IOleObject)obj).DoVerb(Native.OLEIVERB_PRIMARY, IntPtr.Zero, null, 0, IntPtr.Zero, IntPtr.Zero);
+        for (int i = 0; i < 50 && !EditorWindow.IsOpen(obj); i++) System.Threading.Thread.Sleep(100);
+        RunTests.Assert(EditorWindow.IsOpen(obj), "Editor should reopen on second DoVerb(PRIMARY)");
+        RunTests.Assert(obj.DiagramXml.Contains("Reopened Diagram"), "Modified XML preserved after close/reopen");
+        IntPtr hwnd2 = EditorWindow.GetHwnd(obj);
+        Native.PostMessage(hwnd2, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
+        sw.Restart();
+        while (EditorWindow.IsOpen(obj) && sw.ElapsedMilliseconds < 5000)
+        {
+            if (Native.PeekMessage(out msg, IntPtr.Zero, 0, 0, 1))
+            {
+                Native.TranslateMessage(ref msg);
+                Native.DispatchMessage(ref msg);
+            }
+            else System.Threading.Thread.Sleep(5);
+        }
+        RunTests.Assert(!EditorWindow.IsOpen(obj), "Second editor closes via SC_CLOSE");
+        Console.WriteLine("  OK modified object closes and reopens");
         return 0;
     }
 }

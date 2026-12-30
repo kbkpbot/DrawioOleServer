@@ -17,7 +17,8 @@
 | WPS 演示插入 | 注册 `.drawio` PersistentHandler 后，WPS `KWPP.Application` 直接插入 `.drawio` 得到 `progId=DrawioOle.Document`、`showAsIcon=0`、矢量 EMF 预览；深色块文字自动转白 |
 | 首次插入预览保真 | 改用隐藏离屏 WebView2 调用内嵌 draw.io 编辑器导出官方 SVG（`PreviewRenderer`），再转矢量 EMF；不再手写 mxGraph 近似，圆形/椭圆/三角形/圆角/图层顺序/文字全部与 draw.io 一致（`out/train-ppt.png`、`out/realfile-preview.png` 已目视核对）；仅在隐藏渲染不可用时回退 `XmlToSvg` |
 | WPS 文件名限制 | WPS 对文件名含多个 `.` 的 `.drawio`（如 `图1.15_模型火车控制系统.drawio`）在「由文件创建」时报「无法创建对象，请确认对象已在系统注册表中注册」，且不启动 COM 服务器；同一文件改名为 `图1-15_模型火车控制系统.drawio`（去掉额外点号）后 WPS 正常插入 `DrawioOle.Document`。PowerPoint 无此问题，属 WPS 自身文件名解析缺陷 |
-| 编辑器右上角 X 关闭 | 交由 `DefWindowProc` 正常处理 `WM_CLOSE → DestroyWindow`，在 `WM_DESTROY` 中移除实例并以异步消息释放 WebView2 Controller；禁用 JS 默认对话框防止 `beforeunload` 卡死；PPT 与 WPS 的 `SC_CLOSE` 测试均通过 |
+| 编辑器右上角 X 关闭 | 交由 `DefWindowProc` 正常处理 `WM_CLOSE → DestroyWindow`，在 `WM_DESTROY` 中移除实例并以异步消息释放 WebView2 Controller；禁用 JS 默认对话框防止 `beforeunload` 卡死；PPT 与 WPS 的 `SC_CLOSE` 及真实鼠标点 X 测试均通过 |
+| 关闭后再次双击 | 修复三个根因：① 窗口类 `WndProc` 改为静态回调 + `hWnd→实例` 映射（原实现所有窗口共用首个实例，关闭时删错映射项）；② 服务器空闲退出改为 30 秒延迟且新 `DoVerb`/`CreateInstance` 取消退出；③ 每个服务器进程使用独立 WebView2 profile 目录；编辑器窗口为容器拥有的顶层窗口且瞬时置顶。PPT 与 WPS 的「打开→点 X→再双击」测试均通过 |
 | 编辑器图标 | 使用 draw.io webapp 自带官方 `favicon.ico` 作为编辑窗口 `hIcon`、`WM_SETICON` 及 `DrawioOleServer.exe` 的 `/win32icon`，标题栏与任务栏均显示 draw.io 橙色图标 |
 | PowerPoint 插入 | `AddOLEObject` 生成 `ppt/embeddings/oleObject1.bin` 与 `ppt/media/image1.emf`（4412 字节，与矢量 EMF 一致） |
 | PowerPoint 双击与保存回流 | `Activate` 弹出独立编辑器，编辑后 `OnViewChange` + `SaveObject` 触发刷新；保存的 `edited.pptx` 中 `image1.emf` 更新为 5048 字节，目视确认 "Edited in OLE test" |

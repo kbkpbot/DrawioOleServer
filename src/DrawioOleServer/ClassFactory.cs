@@ -11,6 +11,7 @@ namespace DrawioOleServer
         {
             ppvObject = IntPtr.Zero;
             if (pUnkOuter != null) return Native.CLASS_E_NOAGGREGATION;
+            Program.NoteActivity();
             DrawioOleObject obj = new DrawioOleObject();
             IntPtr unk = Marshal.GetIUnknownForObject(obj);
             int hr = Marshal.QueryInterface(unk, ref riid, out ppvObject);

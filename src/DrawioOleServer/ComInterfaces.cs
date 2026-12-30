@@ -141,6 +141,10 @@ namespace DrawioOleServer
         [DllImport("user32.dll")] public static extern IntPtr BeginPaint(IntPtr hWnd, out PAINTSTRUCT lpPaint);
         [DllImport("user32.dll")] public static extern bool EndPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
         [DllImport("user32.dll")] public static extern IntPtr GetSysColorBrush(int nIndex);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -283,6 +287,23 @@ namespace DrawioOleServer
         [PreserveSig] int OnDocWindowActivate(int fActivate);
         [PreserveSig] int ResizeBorder(IntPtr prcBorder, IntPtr pUIWindow, int fFrameWindow);
         [PreserveSig] int EnableModeless(int fEnable);
+    }
+
+    [ComImport, Guid("00000119-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IOleInPlaceSite
+    {
+        [PreserveSig] int GetWindow(out IntPtr phwnd);
+        [PreserveSig] int ContextSensitiveHelp(int fEnterMode);
+        [PreserveSig] int CanInPlaceActivate();
+        [PreserveSig] int OnInPlaceActivate();
+        [PreserveSig] int OnUIActivate();
+        [PreserveSig] int GetWindowContext(out IntPtr ppFrame, out IntPtr ppDoc, out Native.RECT lprcPosRect, out Native.RECT lprcClipRect, out Native.OLEINPLACEFRAMEINFO lpFrameInfo);
+        [PreserveSig] int Scroll(int dx, int dy);
+        [PreserveSig] int OnUIDeactivate(int fUndoable);
+        [PreserveSig] int OnInPlaceDeactivate();
+        [PreserveSig] int DiscardUndoState();
+        [PreserveSig] int DeactivateAndUndo();
+        [PreserveSig] int OnPosRectChange(IntPtr lprcPosRect);
     }
 
     [ComImport, Guid("00000118-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

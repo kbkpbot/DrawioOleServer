@@ -24,6 +24,9 @@ if ($sample) {
   Run-Step 'scripts\test-wps.ps1'
   Run-Step 'scripts\test-close-editor.ps1'
   Run-Step 'scripts\test-close-editor-wps.ps1'
+  Run-Step 'scripts\test-reopen-editor.ps1'
+  Run-Step 'scripts\test-reopen-editor-wps.ps1'
+  Run-Step 'scripts\test-x-click.ps1'
 }
 
 Write-Host '=== no-server view ==='

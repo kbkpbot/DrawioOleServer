@@ -61,15 +61,32 @@ namespace DrawioOleServer
             CheckExitNow();
         }
 
+        static Timer s_quitTimer;
+
+        public static void NoteActivity()
+        {
+            if (s_quitTimer != null) { s_quitTimer.Dispose(); s_quitTimer = null; }
+        }
+
         public static void CheckExitNow()
         {
-            if (Volatile.Read(ref s_staThreadId) >= 0 &&
-                Volatile.Read(ref s_activeObjects) == 0 &&
-                Volatile.Read(ref s_lockCount) == 0 &&
-                EditorWindow.ActiveWindowCount == 0)
+            if (Volatile.Read(ref s_staThreadId) < 0 || s_staPumpHwnd == IntPtr.Zero) return;
+            if (Volatile.Read(ref s_activeObjects) != 0 ||
+                Volatile.Read(ref s_lockCount) != 0 ||
+                EditorWindow.ActiveWindowCount != 0)
             {
-                Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, new IntPtr(-1));
+                NoteActivity();
+                return;
             }
+            // Delay exit: the container may re-activate the same embedded object shortly
+            // after the editor window closes (second double-click). Any activity cancels it.
+            if (s_quitTimer == null)
+                s_quitTimer = new Timer(_ => {
+                    if (Volatile.Read(ref s_activeObjects) == 0 &&
+                        Volatile.Read(ref s_lockCount) == 0 &&
+                        EditorWindow.ActiveWindowCount == 0)
+                        Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, new IntPtr(-1));
+                }, null, 30000, Timeout.Infinite);
         }
 
         static void InitStaPump()
