@@ -1,5 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" |
+  Where-Object { $_.ExecutablePath -like "$root\out\*" } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 function Run-Step([string]$rel) {
   Write-Host "=== $rel ==="
