@@ -12,12 +12,14 @@ namespace DrawioOleServer
         IViewObject2, IDataObject, IOleInPlaceObject, IOleInPlaceActiveObject
     {
         readonly IPreviewConverter m_preview = new SvgNetPreviewConverter();
+        readonly object m_sync = new object();
         IOleClientSite m_site;
         IAdviseSink m_advise;
         DiagramData m_data;
         byte[] m_emf;
         byte[] m_wmf;
         bool m_dirty = true;
+        bool m_closed = false;
         string m_curFile;
         static short s_cfEmbeddedObject;
         static short s_cfObjectDescriptor;
@@ -33,27 +35,47 @@ namespace DrawioOleServer
                 ExtentHimetric = m_extent,
                 ModifiedUtc = DateTime.UtcNow
             };
-            RebuildPreview(OleStorage.DefaultDiagramSvg, null);
+            RebuildPreview(OleStorage.DefaultDiagramSvg, null, null);
         }
 
-        ~DrawioOleObject() { Program.AddActiveObject(-1); }
+        public string DiagramXml { get { lock (m_sync) return m_data.Xml; } }
+        public byte[] VectorPreviewEmf { get { lock (m_sync) return m_emf; } }
+        public byte[] MetafilePictWmf { get { lock (m_sync) return m_wmf; } }
 
-        void RebuildPreview(string svg, byte[] png)
+        internal void SimulateEditorSave(string xml)
+        {
+            string svg = SvgNetPreviewConverter.XmlToSvg(xml);
+            ApplyEditorResult(xml, svg, null);
+        }
+
+        void RebuildPreview(string svg, byte[] png, string xmlFallback)
         {
             if (png != null) m_data.PreviewPng = png;
-            PreviewResult r = m_preview.Convert(svg, m_data.PreviewPng, m_extent);
+            string sourceSvg = svg;
+            if (string.IsNullOrWhiteSpace(sourceSvg) && !string.IsNullOrWhiteSpace(xmlFallback))
+                sourceSvg = SvgNetPreviewConverter.XmlToSvg(xmlFallback);
+            if (string.IsNullOrWhiteSpace(sourceSvg)) sourceSvg = OleStorage.DefaultDiagramSvg;
+            PreviewResult r = m_preview.Convert(sourceSvg, m_data.PreviewPng, m_extent);
             m_data.PreviewEmf = r.Emf;
             m_emf = r.Emf;
             m_wmf = r.Wmf;
         }
 
+        static bool IsValidEmf(byte[] data)
+        {
+            return data != null && data.Length > 108 && data[0] == 0x01 && data[1] == 0x00 && data[2] == 0x00 && data[3] == 0x00;
+        }
+
         public void ApplyEditorResult(string xml, string svg, byte[] png)
         {
-            if (!string.IsNullOrEmpty(xml)) m_data.Xml = xml;
-            RebuildPreview(svg, png);
-            m_data.ExtentHimetric = m_extent;
-            m_data.ModifiedUtc = DateTime.UtcNow;
-            m_dirty = true;
+            lock (m_sync)
+            {
+                if (!string.IsNullOrEmpty(xml)) m_data.Xml = xml;
+                RebuildPreview(svg, png, null);
+                m_data.ExtentHimetric = m_extent;
+                m_data.ModifiedUtc = DateTime.UtcNow;
+                m_dirty = true;
+            }
             NotifyChanged();
         }
 
@@ -65,11 +87,24 @@ namespace DrawioOleServer
             catch (Exception ex) { Program.LogWrite("SaveObject failed: " + ex.Message); }
         }
 
+        void MarkClosed()
+        {
+            if (m_closed) return;
+            m_closed = true;
+            Program.AddActiveObject(-1);
+            Program.CheckExitNow();
+        }
+
         // --- IOleObject ---
         public int SetClientSite(IOleClientSite pClientSite) { m_site = pClientSite; return Native.S_OK; }
         public int GetClientSite(out IOleClientSite ppClientSite) { ppClientSite = m_site; return Native.S_OK; }
         public int SetHostNames(string szContainerApp, string szContainerObj) { return Native.S_OK; }
-        public int Close(uint dwSaveOption) { EditorWindow.CloseIfOwner(this); return Native.S_OK; }
+        public int Close(uint dwSaveOption)
+        {
+            EditorWindow.CloseIfOwner(this);
+            MarkClosed();
+            return Native.S_OK;
+        }
         public int SetMoniker(uint dwWhichMoniker, IntPtr pmk) { return Native.S_OK; }
         public int GetMoniker(uint dwAssign, uint dwWhichMoniker, out IntPtr ppmk) { ppmk = IntPtr.Zero; return Native.E_NOTIMPL; }
         public int InitFromData(IntPtr pDataObject, int fCreation, uint dwReserved) { return Native.E_NOTIMPL; }
@@ -83,13 +118,13 @@ namespace DrawioOleServer
         {
             Program.LogWrite("DoVerb " + iVerb);
             if (pActiveSite != null) m_site = pActiveSite;
-            if (iVerb == Native.OLEIVERB_PRIMARY || iVerb == Native.OLEIVERB_SHOW ||
-                iVerb == Native.OLEIVERB_OPEN || iVerb == Native.OLEIVERB_INPLACEACTIVATE ||
-                iVerb == Native.OLEIVERB_UIACTIVATE)
+            if (iVerb == Native.OLEIVERB_PRIMARY || iVerb == Native.OLEIVERB_OPEN ||
+                iVerb == Native.OLEIVERB_INPLACEACTIVATE || iVerb == Native.OLEIVERB_UIACTIVATE)
             {
                 EditorWindow.Open(this);
                 return Native.S_OK;
             }
+            if (iVerb == Native.OLEIVERB_SHOW) return Native.S_OK;
             if (iVerb == Native.OLEIVERB_HIDE) { EditorWindow.CloseIfOwner(this); return Native.S_OK; }
             return Native.E_NOTIMPL;
         }
@@ -103,8 +138,8 @@ namespace DrawioOleServer
             pszUserType = Marshal.StringToCoTaskMemUni("Draw.io Diagram");
             return Native.S_OK;
         }
-        public int SetExtent(uint dwDrawAspect, ref Native.SIZE psizel) { m_extent = psizel; return Native.S_OK; }
-        public int GetExtent(uint dwDrawAspect, out Native.SIZE psizel) { psizel = m_extent; return Native.S_OK; }
+        public int SetExtent(uint dwDrawAspect, ref Native.SIZE psizel) { lock (m_sync) m_extent = psizel; return Native.S_OK; }
+        public int GetExtent(uint dwDrawAspect, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
         public int Advise(IAdviseSink pAdvSink, out uint pdwConnection) { m_advise = pAdvSink; pdwConnection = 1; return Native.S_OK; }
         public int Unadvise(uint dwConnection) { m_advise = null; return Native.S_OK; }
         public int EnumAdvise(out IntPtr ppenumAdvise) { ppenumAdvise = IntPtr.Zero; return Native.E_NOTIMPL; }
@@ -117,25 +152,35 @@ namespace DrawioOleServer
 
         // --- IPersistStorage ---
         public int GetClassID(out Guid pClassID) { pClassID = Program.CLSID; return Native.S_OK; }
-        public int IsDirty() { return m_dirty ? Native.S_OK : Native.S_FALSE; }
+        public int IsDirty() { lock (m_sync) return m_dirty ? Native.S_OK : Native.S_FALSE; }
         public int InitNew(IStorage pStg)
         {
-            OleStorage.SaveTo(pStg, m_data);
-            m_dirty = false;
+            Guid clsid = Program.CLSID;
+            Native.WriteClassStg(pStg, ref clsid);
+            lock (m_sync) { OleStorage.SaveTo(pStg, m_data); m_dirty = false; }
             return Native.S_OK;
         }
         public int Load(IStorage pStg)
         {
-            m_data = OleStorage.LoadFrom(pStg);
-            m_extent = m_data.ExtentHimetric;
-            RebuildPreview(m_data.PreviewPng == null || m_data.PreviewPng.Length == 0 ? OleStorage.DefaultDiagramSvg : null, null);
-            m_dirty = false;
+            lock (m_sync)
+            {
+                m_data = OleStorage.LoadFrom(pStg);
+                m_extent = m_data.ExtentHimetric;
+                if (IsValidEmf(m_data.PreviewEmf))
+                {
+                    m_emf = m_data.PreviewEmf;
+                    m_wmf = SvgNetPreviewConverter.EmfToWmf(m_emf, Math.Max(1, (int)m_extent.cx * 96 / 2540), Math.Max(1, (int)m_extent.cy * 96 / 2540));
+                }
+                else RebuildPreview(null, null, m_data.Xml);
+                m_dirty = false;
+            }
             return Native.S_OK;
         }
         public int Save(IStorage pStgSave, int fSameAsLoad)
         {
-            OleStorage.SaveTo(pStgSave, m_data);
-            m_dirty = false;
+            Guid clsid = Program.CLSID;
+            Native.WriteClassStg(pStgSave, ref clsid);
+            lock (m_sync) { OleStorage.SaveTo(pStgSave, m_data); m_dirty = false; }
             return Native.S_OK;
         }
         public int SaveCompleted(IStorage pStgNew) { return Native.S_OK; }
@@ -146,11 +191,14 @@ namespace DrawioOleServer
         {
             try
             {
-                string xml = FileDiagramReader.ReadDiagram(pszFileName);
-                m_data.Xml = xml;
-                m_curFile = pszFileName;
-                RebuildPreview(OleStorage.DefaultDiagramSvg, null);
-                m_dirty = false;
+                string xml = OleStorage.UnwrapDiagramXml(FileDiagramReader.ReadDiagram(pszFileName));
+                lock (m_sync)
+                {
+                    m_data.Xml = xml;
+                    m_curFile = pszFileName;
+                    RebuildPreview(null, null, xml);
+                    m_dirty = false;
+                }
                 return Native.S_OK;
             }
             catch (Exception ex) { Program.LogWrite("IPersistFile.Load failed: " + ex.Message); return Native.E_FAIL; }
@@ -159,9 +207,11 @@ namespace DrawioOleServer
         {
             try
             {
-                File.WriteAllText(pszFileName, m_data.Xml ?? OleStorage.DefaultDiagramXml, Encoding.UTF8);
+                string xml;
+                lock (m_sync) xml = m_data.Xml ?? OleStorage.DefaultDiagramXml;
+                File.WriteAllText(pszFileName, xml, Encoding.UTF8);
                 if (fRemember != 0) m_curFile = pszFileName;
-                m_dirty = false;
+                lock (m_sync) m_dirty = false;
                 return Native.S_OK;
             }
             catch (Exception ex) { Program.LogWrite("IPersistFile.Save failed: " + ex.Message); return Native.E_FAIL; }
@@ -176,9 +226,12 @@ namespace DrawioOleServer
         // --- IViewObject2 ---
         public int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, uint dwContinue)
         {
-            if (lprcBounds == IntPtr.Zero || hdcDraw == IntPtr.Zero || m_emf == null) return Native.S_OK;
+            if (lprcBounds == IntPtr.Zero || hdcDraw == IntPtr.Zero) return Native.S_OK;
+            byte[] emf;
+            lock (m_sync) emf = m_emf;
+            if (emf == null) return Native.S_OK;
             Native.RECT rc = (Native.RECT)Marshal.PtrToStructure(lprcBounds, typeof(Native.RECT));
-            IntPtr hemf = Native.SetEnhMetaFileBits((uint)m_emf.Length, m_emf);
+            IntPtr hemf = Native.SetEnhMetaFileBits((uint)emf.Length, emf);
             if (hemf != IntPtr.Zero)
             {
                 Native.PlayEnhMetaFile(hdcDraw, hemf, ref rc);
@@ -191,69 +244,67 @@ namespace DrawioOleServer
         public int Unfreeze(uint a) { return Native.S_OK; }
         public int SetAdvise(uint aspects, uint advf, IntPtr pAdvSink) { return Native.S_OK; }
         public int GetAdvise(out uint a, out uint b, out IntPtr c) { a = 0; b = 0; c = IntPtr.Zero; return Native.E_NOTIMPL; }
-        public int GetExtent(uint dwDrawAspect, int lindex, IntPtr ptd, out Native.SIZE psizel) { psizel = m_extent; return Native.S_OK; }
+        public int GetExtent(uint dwDrawAspect, int lindex, IntPtr ptd, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
 
         // --- IDataObject ---
         public int GetData(ref Native.FORMATETC f, out Native.STGMEDIUM m)
         {
             m = new Native.STGMEDIUM();
-            Program.LogWrite("IDataObject.GetData cf=" + f.cfFormat + " tymed=" + f.tymed + " emf=" + (m_emf == null ? 0 : m_emf.Length));
-            if (f.cfFormat == Native.CF_ENHMETAFILE && m_emf != null)
+            Program.LogWrite("IDataObject.GetData cf=" + f.cfFormat + " tymed=" + f.tymed);
+            if (f.dwAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
+            byte[] emf, wmf;
+            string xml;
+            lock (m_sync) { emf = m_emf; wmf = m_wmf; xml = m_data.Xml ?? ""; }
+            if (f.cfFormat == Native.CF_ENHMETAFILE && emf != null && (f.tymed & Native.TYMED_ENHMF) != 0)
             {
                 m.tymed = Native.TYMED_ENHMF;
-                m.union = Native.SetEnhMetaFileBits((uint)m_emf.Length, m_emf);
-                m.pUnkForRelease = null;
+                m.union = Native.SetEnhMetaFileBits((uint)emf.Length, emf);
                 return m.union != IntPtr.Zero ? Native.S_OK : Native.E_FAIL;
             }
-            if (f.cfFormat == Native.CF_METAFILEPICT && m_wmf != null && m_wmf.Length > 0)
+            if (f.cfFormat == Native.CF_METAFILEPICT && wmf != null && wmf.Length > 0 && (f.tymed & Native.TYMED_MFPICT) != 0)
             {
                 m.tymed = Native.TYMED_MFPICT;
-                m.union = SvgNetPreviewConverter.BuildMetafilePict(m_wmf, m_extent);
-                m.pUnkForRelease = null;
+                m.union = SvgNetPreviewConverter.BuildMetafilePict(wmf, m_extent);
                 return m.union != IntPtr.Zero ? Native.S_OK : Native.E_FAIL;
             }
-            if (f.cfFormat == EmbeddedClipboardFormat)
+            if (f.cfFormat == Native.CF_UNICODETEXT && (f.tymed & Native.TYMED_HGLOBAL) != 0)
             {
-                byte[] bytes = BuildClipboardStorageBytes();
-                IntPtr hg = AllocGlobal(bytes);
+                byte[] bytes = Encoding.Unicode.GetBytes(xml + "\0");
                 m.tymed = Native.TYMED_HGLOBAL;
-                m.union = hg;
-                m.pUnkForRelease = null;
+                m.union = AllocGlobal(bytes);
                 return Native.S_OK;
             }
-            if (f.cfFormat == ObjectDescriptorClipboardFormat)
+            if (f.cfFormat == EmbeddedClipboardFormat && (f.tymed & Native.TYMED_HGLOBAL) != 0)
             {
-                byte[] bytes = BuildObjectDescriptor();
-                IntPtr hg = AllocGlobal(bytes);
                 m.tymed = Native.TYMED_HGLOBAL;
-                m.union = hg;
-                m.pUnkForRelease = null;
+                m.union = AllocGlobal(BuildClipboardStorageBytes());
                 return Native.S_OK;
             }
-            if (f.cfFormat == Native.CF_UNICODETEXT)
+            if (f.cfFormat == ObjectDescriptorClipboardFormat && (f.tymed & Native.TYMED_HGLOBAL) != 0)
             {
-                byte[] bytes = Encoding.Unicode.GetBytes(m_data.Xml ?? "");
-                IntPtr hg = Native.GlobalAlloc(0x0002, new UIntPtr((uint)bytes.Length));
-                IntPtr ptr = Native.GlobalLock(hg);
-                Marshal.Copy(bytes, 0, ptr, bytes.Length);
-                Native.GlobalUnlock(hg);
                 m.tymed = Native.TYMED_HGLOBAL;
-                m.union = hg;
-                m.pUnkForRelease = null;
+                m.union = AllocGlobal(BuildObjectDescriptor());
                 return Native.S_OK;
             }
-            return Native.DV_E_FORMATETC;
+            return f.cfFormat == Native.CF_ENHMETAFILE || f.cfFormat == Native.CF_METAFILEPICT ||
+                   f.cfFormat == Native.CF_UNICODETEXT || f.cfFormat == EmbeddedClipboardFormat ||
+                   f.cfFormat == ObjectDescriptorClipboardFormat ? Native.DV_E_TYMED : Native.DV_E_FORMATETC;
         }
         public int GetDataHere(ref Native.FORMATETC f, ref Native.STGMEDIUM m) { return Native.DV_E_FORMATETC; }
         public int QueryGetData(ref Native.FORMATETC f)
         {
-            return (f.cfFormat == Native.CF_ENHMETAFILE || f.cfFormat == Native.CF_METAFILEPICT ||
-                    f.cfFormat == Native.CF_UNICODETEXT || f.cfFormat == EmbeddedClipboardFormat ||
-                    f.cfFormat == ObjectDescriptorClipboardFormat)
-                ? Native.S_OK : Native.DV_E_FORMATETC;
+            if (f.dwAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
+            uint supported = 0;
+            if (f.cfFormat == Native.CF_ENHMETAFILE) supported = Native.TYMED_ENHMF;
+            else if (f.cfFormat == Native.CF_METAFILEPICT) supported = Native.TYMED_MFPICT;
+            else if (f.cfFormat == Native.CF_UNICODETEXT || f.cfFormat == EmbeddedClipboardFormat ||
+                     f.cfFormat == ObjectDescriptorClipboardFormat) supported = Native.TYMED_HGLOBAL;
+            else return Native.DV_E_FORMATETC;
+            return (f.tymed & supported) != 0 ? Native.S_OK : Native.DV_E_TYMED;
         }
-        public int GetCanonicalFormatEtc(ref Native.FORMATETC f, out Native.FORMATETC o) { o = f; return Native.S_OK; }
+        public int GetCanonicalFormatEtc(ref Native.FORMATETC f, out Native.FORMATETC o) { o = f; return 0x00040170 /*DATA_S_SAMEFORMATETC*/; }
         public int SetData(ref Native.FORMATETC f, ref Native.STGMEDIUM m, int release) { return Native.E_NOTIMPL; }
+
         public static short EmbeddedClipboardFormat
         {
             get { if (s_cfEmbeddedObject == 0) s_cfEmbeddedObject = (short)Native.RegisterClipboardFormat("CF_EMBEDDEDOBJECT"); return s_cfEmbeddedObject; }
@@ -300,14 +351,12 @@ namespace DrawioOleServer
             using (var ms = new MemoryStream())
             using (var bw = new BinaryWriter(ms))
             {
-                bw.Write((uint)52);              // cbSize
+                bw.Write((uint)52);
                 bw.Write(Program.CLSID.ToByteArray());
                 bw.Write((uint)Native.DVASPECT_CONTENT);
                 bw.Write((int)m_extent.cx); bw.Write((int)m_extent.cy);
-                bw.Write((int)0); bw.Write((int)0); // pointl
-                bw.Write((uint)0);              // dwStatus
-                bw.Write((uint)0);              // dwFullUserTypeName offset
-                bw.Write((uint)0);              // dwSrcOfCopy offset
+                bw.Write((int)0); bw.Write((int)0);
+                bw.Write((uint)0); bw.Write((uint)0); bw.Write((uint)0);
                 bw.Flush();
                 return ms.ToArray();
             }

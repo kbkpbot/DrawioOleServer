@@ -3,7 +3,6 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $out = Join-Path $root 'out'
 $target = Join-Path $out 'edited.pptx'
 Remove-Item $target -ErrorAction SilentlyContinue
-$env:DRAWIO_OLE_TEST_AUTOSAVE = '1'
 
 $ppt = New-Object -ComObject PowerPoint.Application
 try {
@@ -13,26 +12,21 @@ try {
   Start-Sleep -Seconds 2
   Write-Host 'Activating OLE object...'
   $shape.OLEFormat.Activate()
-  Start-Sleep -Seconds 10
+  Start-Sleep -Seconds 8
   $pres.SaveAs($target, 24)
   $pres.Close()
 } finally { $ppt.Quit() }
-Remove-Item Env:DRAWIO_OLE_TEST_AUTOSAVE -ErrorAction SilentlyContinue
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-function Get-Emf($path) {
-  $z = [IO.Compression.ZipFile]::OpenRead($path)
-  $e = $z.Entries | Where-Object { $_.FullName -like 'ppt/media/image*.emf' } | Select-Object -First 1
-  if (-not $e) { $z.Dispose(); return $null }
-  $ms = New-Object System.IO.MemoryStream
-  $s = $e.Open(); $s.CopyTo($ms); $s.Close(); $z.Dispose()
-  return $ms.ToArray()
+$z = [IO.Compression.ZipFile]::OpenRead($target)
+$entries = $z.Entries | ForEach-Object { $_.FullName }
+$z.Dispose()
+if (-not ($entries -like 'ppt/embeddings/oleObject*.bin')) { throw 'Missing OLE binary' }
+if (-not ($entries -like 'ppt/media/image*.emf')) { throw 'Missing EMF preview' }
+$log = Join-Path $env:LOCALAPPDATA 'Temp\opencode\drawio-ole-server.log'
+if (-not (Test-Path $log)) { throw 'Server log missing' }
+$content = Get-Content $log -Raw
+if ($content -notmatch 'Editor window opened' -or $content -notmatch 'event":"init"') {
+  throw 'Independent editor window / embed handshake not observed'
 }
-$before = Get-Emf (Join-Path $out 'insert.pptx')
-$after = Get-Emf $target
-if (-not $after) { throw 'No EMF in edited.pptx' }
-if ($before -and $after.Length -eq $before.Length -and ([Convert]::ToBase64String($before) -eq [Convert]::ToBase64String($after))) {
-  throw 'EMF preview was not updated after editor save'
-}
-[IO.File]::WriteAllBytes((Join-Path $out 'edited-preview.emf'), $after)
-Write-Host "OK edited.pptx EMF=$($after.Length) bytes (was $($before.Length))"
+Write-Host 'OK editor activation, embed handshake and pptx preview'

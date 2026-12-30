@@ -2,6 +2,12 @@ using System;
 using System.Runtime.InteropServices;
 using DrawioOleServer;
 
+static class NativeExtra
+{
+    [DllImport("gdi32.dll")] public static extern uint GetMetaFileBitsEx(IntPtr hmf, uint cbBuffer, byte[] data);
+    [DllImport("gdi32.dll")] public static extern bool DeleteMetaFile(IntPtr hmf);
+}
+
 static class ComContract
 {
     public static int Run()
@@ -51,6 +57,41 @@ static class ComContract
         RunTests.Assert(size > 1000, "EMF size from COM = " + size);
         Native.DeleteEnhMetaFile(med.union);
         Console.WriteLine("  OK CF_ENHMETAFILE " + size + " bytes");
+
+        Native.FORMATETC mf = new Native.FORMATETC { cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_MFPICT };
+        RunTests.Assert(dobj.QueryGetData(ref mf) == Native.S_OK, "QueryGetData CF_METAFILEPICT");
+        Native.STGMEDIUM medMf;
+        int hrMf = dobj.GetData(ref mf, out medMf);
+        RunTests.Assert(hrMf == Native.S_OK, "GetData CF_METAFILEPICT hr=0x" + hrMf.ToString("X8"));
+        RunTests.Assert(medMf.tymed == Native.TYMED_MFPICT && medMf.union != IntPtr.Zero, "STGMEDIUM MFPICT");
+        IntPtr mp = Native.GlobalLock(medMf.union);
+        Native.METAFILEPICT pict = (Native.METAFILEPICT)Marshal.PtrToStructure(mp, typeof(Native.METAFILEPICT));
+        Native.GlobalUnlock(medMf.union);
+        RunTests.Assert(pict.hMF != IntPtr.Zero, "METAFILEPICT.hMF");
+        uint wmfSize = NativeExtra.GetMetaFileBitsEx(pict.hMF, 0, null);
+        RunTests.Assert(wmfSize > 100, "WMF size=" + wmfSize);
+        NativeExtra.DeleteMetaFile(pict.hMF);
+        Native.GlobalFree(medMf.union);
+        Console.WriteLine("  OK CF_METAFILEPICT WMF " + wmfSize + " bytes");
+
+        IEnumFORMATETC en;
+        dobj.EnumFormatEtc(1, out en);
+        IntPtr arr = Marshal.AllocHGlobal(8 * Marshal.SizeOf(typeof(Native.FORMATETC)));
+        uint fetched;
+        en.Next(8, arr, out fetched);
+        bool hasMf = false, hasEmf = false;
+        int sz = Marshal.SizeOf(typeof(Native.FORMATETC));
+        for (uint i = 0; i < fetched; i++)
+        {
+            Native.FORMATETC item = (Native.FORMATETC)Marshal.PtrToStructure(new IntPtr(arr.ToInt64() + i * sz), typeof(Native.FORMATETC));
+            if (item.cfFormat == Native.CF_METAFILEPICT) hasMf = true;
+            if (item.cfFormat == Native.CF_ENHMETAFILE) hasEmf = true;
+        }
+        Marshal.FreeHGlobal(arr);
+        Marshal.ReleaseComObject(en);
+        RunTests.Assert(hasMf && hasEmf, "EnumFormatEtc exposes both metafile formats");
+        Marshal.ReleaseComObject(dobj);
+        Console.WriteLine("  OK EnumFormatEtc");
         return 0;
     }
 }

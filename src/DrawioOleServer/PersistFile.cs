@@ -54,15 +54,36 @@ namespace DrawioOleServer
                 int len = (png[pos] << 24) | (png[pos + 1] << 16) | (png[pos + 2] << 8) | png[pos + 3];
                 string type = Encoding.ASCII.GetString(png, pos + 4, 4);
                 if (len < 0 || pos + 12 + len > png.Length) break;
-                if (type == "tEXt")
+                if (type == "tEXt" || type == "zTXt")
                 {
                     int dataStart = pos + 8;
                     int nul = Array.IndexOf(png, (byte)0, dataStart, Math.Min(len, 64));
                     if (nul > dataStart)
                     {
                         string key = Encoding.ASCII.GetString(png, dataStart, nul - dataStart);
-                        if (key == "drawio")
-                            return Encoding.ASCII.GetString(png, nul + 1, dataStart + len - nul - 1);
+                        if (key == "drawio" || key == "mxGraphModel" || key == "mxfile")
+                        {
+                            int valueStart = nul + 1;
+                            bool compressed = type == "zTXt" && valueStart < dataStart + len;
+                            if (compressed) valueStart++; // skip zlib compression method byte
+                            string raw = Encoding.ASCII.GetString(png, valueStart, dataStart + len - valueStart);
+                            if (compressed)
+                            {
+                                byte[] bytes = new byte[dataStart + len - valueStart];
+                                Array.Copy(png, valueStart, bytes, 0, bytes.Length);
+                                using (var ms = new MemoryStream(bytes))
+                                {
+                                    if (ms.Length > 2) { ms.ReadByte(); ms.ReadByte(); } // zlib header
+                                    using (var ds = new DeflateStream(ms, CompressionMode.Decompress))
+                                    using (var outMs = new MemoryStream())
+                                    {
+                                        ds.CopyTo(outMs);
+                                        raw = Encoding.UTF8.GetString(outMs.ToArray());
+                                    }
+                                }
+                            }
+                            return raw;
+                        }
                     }
                 }
                 if (type == "IEND") break;

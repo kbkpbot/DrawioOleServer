@@ -1,7 +1,7 @@
 param([switch]$Uninstall, [switch]$Machine)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$dest = Join-Path $env:ProgramFiles 'DrawioOleServer'
+$dest = if ($Machine) { Join-Path $env:ProgramFiles 'DrawioOleServer' } else { Join-Path $env:LOCALAPPDATA 'DrawioOleServer' }
 if ($Uninstall) {
   & (Join-Path $root 'scripts\register.ps1') -Unregister -Machine:$Machine
   Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
@@ -16,7 +16,8 @@ Copy-Item (Join-Path $root 'out\DrawioOleServer.exe') $dest -Force
 Copy-Item (Join-Path $root 'out\*.dll') $dest -Force
 Copy-Item (Join-Path $root 'out\webapp') $dest -Recurse -Force
 Copy-Item (Join-Path $root 'NOTICE') $dest -Force
-# Register using installed path
+Copy-Item (Join-Path $root 'LICENSE-Apache-2.0.txt') $dest -Force
+Copy-Item (Join-Path $root 'LICENSE-MS-PL.txt') $dest -Force
 $clsid = '{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}'
 $base = if ($Machine) { 'HKLM:\SOFTWARE\Classes' } else { 'HKCU:\Software\Classes' }
 function Set-Reg([string]$sub, [string]$name, [string]$value) {
@@ -36,4 +37,5 @@ Set-Reg "CLSID\$clsid\Verb\0" '(default)' '&Edit'
 Set-Reg "CLSID\$clsid\Verb\1" '(default)' '&Open'
 Set-Reg "DrawioOle.Document" '(default)' 'Draw.io Diagram'
 Set-Reg "DrawioOle.Document\CLSID" '(default)' $clsid
+& (Join-Path $root 'scripts\verify-registry.ps1') -Machine:$Machine -ExePath (Join-Path $dest 'DrawioOleServer.exe')
 Write-Host "INSTALLED $dest"

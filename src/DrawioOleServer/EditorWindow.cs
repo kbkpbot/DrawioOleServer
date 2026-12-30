@@ -15,6 +15,7 @@ namespace DrawioOleServer
         const uint WS_CLIPCHILDREN = 0x02000000;
         const uint WS_CLIPSIBLINGS = 0x04000000;
         static readonly Dictionary<DrawioOleObject, EditorWindow> s_windows = new Dictionary<DrawioOleObject, EditorWindow>();
+        static CoreWebView2Environment s_env;
         static Program.WndProcDelegate s_wndProc;
         static bool s_classRegistered;
 
@@ -24,6 +25,8 @@ namespace DrawioOleServer
         EmbedBridge m_bridge;
 
         public static int ActiveWindowCount { get { lock (s_windows) return s_windows.Count; } }
+
+        public static bool IsOpen(DrawioOleObject owner) { lock (s_windows) return s_windows.ContainsKey(owner); }
 
         EditorWindow(DrawioOleObject owner) { m_owner = owner; }
 
@@ -96,10 +99,15 @@ namespace DrawioOleServer
 
         void InitWebView2(int w, int h)
         {
-            string userData = Path.Combine(Path.GetTempPath(), "drawio-ole-server-wv2");
-            Directory.CreateDirectory(userData);
-            CoreWebView2Environment env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, null));
-            m_controller = Program.WaitPumped(env.CreateCoreWebView2ControllerAsync(m_hwnd));
+            try
+            {
+                if (s_env == null)
+                {
+                    string userData = Path.Combine(Path.GetTempPath(), "drawio-ole-server-wv2");
+                    Directory.CreateDirectory(userData);
+                    s_env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, null));
+                }
+                m_controller = Program.WaitPumped(s_env.CreateCoreWebView2ControllerAsync(m_hwnd));
             m_controller.Bounds = new Rectangle(0, 0, w, h);
             m_controller.IsVisible = true;
             CoreWebView2 webview = m_controller.CoreWebView2;
@@ -109,6 +117,15 @@ namespace DrawioOleServer
             string url = "http://" + VIRTUAL_HOST + "/index.html?embed=1&proto=json&spin=1&ui=atlas&saveAndExit=1";
             Program.LogWrite("Navigating to " + url);
             webview.Navigate(url);
+            }
+            catch (Exception ex)
+            {
+                Program.LogWrite("WebView2 initialization failed: " + ex);
+                System.Windows.Forms.MessageBox.Show(
+                    "无法初始化 WebView2 编辑器组件，请安装 Microsoft Edge WebView2 Evergreen Runtime。\n" + ex.Message,
+                    "Draw.io OLE Server", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
+                throw;
+            }
         }
 
         void DisposeWindow()

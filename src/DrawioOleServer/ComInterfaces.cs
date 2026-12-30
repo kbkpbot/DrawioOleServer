@@ -15,6 +15,8 @@ namespace DrawioOleServer
         public const int E_NOINTERFACE = unchecked((int)0x80004002);
         public const int E_INVALIDARG = unchecked((int)0x80070057);
         public const int DV_E_FORMATETC = unchecked((int)0x80040064);
+        public const int DV_E_TYMED = unchecked((int)0x80040069);
+        public const int DV_E_ASPECT = unchecked((int)0x80040066);
         public const int CLASS_E_NOAGGREGATION = unchecked((int)0x80040110);
         public const int OLEIVERB_PRIMARY = 0;
         public const int OLEIVERB_SHOW = -1;
@@ -118,6 +120,7 @@ namespace DrawioOleServer
         [DllImport("ole32.dll")] public static extern int CoRevokeClassObject(uint dwRegister);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void StgCreateDocfile([MarshalAs(UnmanagedType.LPWStr)] string pwcsName, uint grfMode, uint reserved, [MarshalAs(UnmanagedType.Interface)] out IStorage ppstgOpen);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void WriteClassStg(IStorage pstg, ref Guid rclsid);
+        [DllImport("ole32.dll", PreserveSig = false)] public static extern void ReadClassStg(IStorage pstg, out Guid pclsid);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void OleCreate(ref Guid rclsid, ref Guid riid, uint renderOpt, IntPtr pFormatEtc, IntPtr pClientSite, IStorage pStg, [MarshalAs(UnmanagedType.IUnknown)] out object ppvObj);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void OleSave([MarshalAs(UnmanagedType.Interface)] IPersistStorage pPersist, IStorage pStg, int fSameAsLoad);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterClipboardFormat(string lpszFormat);

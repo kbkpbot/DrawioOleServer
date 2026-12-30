@@ -3,6 +3,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Linq;
+using System.Xml.Linq;
 
 namespace DrawioOleServer
 {
@@ -43,6 +45,30 @@ namespace DrawioOleServer
             "<text x=\"90\" y=\"34\" fill=\"#000000\" font-family=\"Helvetica\" " +
             "font-size=\"12px\" text-anchor=\"middle\">Hello draw.io OLE</text></g></svg>";
 
+        public static string UnwrapDiagramXml(string xml)
+        {
+            if (string.IsNullOrEmpty(xml) || !xml.Contains("<diagram")) return xml;
+            try
+            {
+                var doc = XDocument.Parse(xml);
+                var diag = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "diagram");
+                if (diag == null || string.IsNullOrWhiteSpace(diag.Value)) return xml;
+                string val = diag.Value.Trim();
+                if (val[0] == '<') return xml;
+                byte[] compressed = Convert.FromBase64String(val);
+                using (var ms = new MemoryStream(compressed))
+                using (var ds = new DeflateStream(ms, CompressionMode.Decompress))
+                using (var outMs = new MemoryStream())
+                {
+                    ds.CopyTo(outMs);
+                    string inner = Encoding.UTF8.GetString(outMs.ToArray());
+                    if (inner.Contains("<mxGraphModel")) return inner;
+                }
+            }
+            catch { }
+            return xml;
+        }
+
         public static byte[] Serialize(string diagramXml, byte[] previewPng, byte[] previewEmf, Native.SIZE extentHimetric)
         {
             byte[] xmlBytes = string.IsNullOrEmpty(diagramXml) ? new byte[0] : Encoding.UTF8.GetBytes(diagramXml);
@@ -82,8 +108,10 @@ namespace DrawioOleServer
                 byte[] payload = br.ReadBytes(xmlLen);
                 string xml = flags == 1 ? Encoding.UTF8.GetString(Inflate(payload)) : Encoding.UTF8.GetString(payload);
                 int pngLen = br.ReadInt32();
+                if (pngLen < 0 || pngLen > ms.Length - ms.Position) throw new InvalidDataException("Invalid PNG length");
                 byte[] png = br.ReadBytes(pngLen);
                 int emfLen = br.ReadInt32();
+                if (emfLen < 0 || emfLen > ms.Length - ms.Position - 16) throw new InvalidDataException("Invalid EMF length");
                 byte[] emf = br.ReadBytes(emfLen);
                 int cx = br.ReadInt32(); int cy = br.ReadInt32();
                 long ticks = br.ReadInt64();
@@ -175,7 +203,7 @@ namespace DrawioOleServer
         static byte[] TryReadStream(IStorage stg, string name)
         {
             IntPtr ptr;
-            int hr = stg.OpenStream(name, IntPtr.Zero, STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, out ptr);
+            int hr = stg.OpenStream(name, IntPtr.Zero, 0x0 /*STGM_READ*/ | STGM_SHARE_EXCLUSIVE, 0, out ptr);
             if (hr < 0) return null;
             IStream stream = (IStream)Marshal.GetObjectForIUnknown(ptr);
             Marshal.Release(ptr);

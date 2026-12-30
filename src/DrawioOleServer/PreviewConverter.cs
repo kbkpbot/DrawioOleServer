@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Xml.Linq;
 using Svg;
 
@@ -64,6 +65,58 @@ namespace DrawioOleServer
             int ph = Math.Max(1, (int)Math.Round(extentHimetric.cy * 96.0 / 2540.0));
             byte[] fallbackEmf = PngToEmf(pngFallback, pw, ph);
             return new PreviewResult { Emf = fallbackEmf, Wmf = EmfToWmf(fallbackEmf, pw, ph), IsVector = false };
+        }
+
+        public static string XmlToSvg(string diagramXml)
+        {
+            string xml = OleStorage.UnwrapDiagramXml(diagramXml);
+            var doc = XDocument.Parse(xml);
+            var cells = doc.Descendants().Where(e => e.Name.LocalName == "mxCell").ToList();
+            var sb = new StringBuilder();
+            double minX = 0, minY = 0, maxX = 200, maxY = 100;
+            foreach (var cell in cells)
+            {
+                string style = (string)cell.Attribute("style") ?? "";
+                string value = (string)cell.Attribute("value") ?? "";
+                var geo = cell.Elements().FirstOrDefault(e => e.Name.LocalName == "mxGeometry");
+                if (geo == null || (string)cell.Attribute("vertex") != "1") continue;
+                double x, y, w, h;
+                if (!double.TryParse((string)geo.Attribute("x"), out x)) x = 0;
+                if (!double.TryParse((string)geo.Attribute("y"), out y)) y = 0;
+                if (!double.TryParse((string)geo.Attribute("width"), out w)) w = 120;
+                if (!double.TryParse((string)geo.Attribute("height"), out h)) h = 60;
+                minX = Math.Min(minX, x - 10); minY = Math.Min(minY, y - 10);
+                maxX = Math.Max(maxX, x + w + 10); maxY = Math.Max(maxY, y + h + 10);
+                string fill = GetStyle(style, "fillColor", "#dae8fc");
+                string stroke = GetStyle(style, "strokeColor", "#6c8ebf");
+                string rx = style.Contains("rounded=1") ? " rx=\"8\" ry=\"8\"" : "";
+                sb.Append("<g><rect x=\"").Append(x).Append("\" y=\"").Append(y)
+                  .Append("\" width=\"").Append(w).Append("\" height=\"").Append(h)
+                  .Append("\"").Append(rx).Append(" fill=\"").Append(fill)
+                  .Append("\" stroke=\"").Append(stroke).Append("\"/>");
+                if (!string.IsNullOrEmpty(value))
+                    sb.Append("<text x=\"").Append(x + w / 2).Append("\" y=\"").Append(y + h / 2 + 4)
+                      .Append("\" fill=\"#000000\" font-family=\"Helvetica\" font-size=\"12px\" text-anchor=\"middle\">")
+                      .Append(System.Security.SecurityElement.Escape(value)).Append("</text>");
+                sb.Append("</g>");
+            }
+            double vw = Math.Max(1, maxX - minX), vh = Math.Max(1, maxY - minY);
+            return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + (int)Math.Ceiling(vw) +
+                "px\" height=\"" + (int)Math.Ceiling(vh) + "px\" viewBox=\"" +
+                minX.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " +
+                minY.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " +
+                vw.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " +
+                vh.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\">" + sb + "</svg>";
+        }
+
+        static string GetStyle(string style, string key, string fallback)
+        {
+            foreach (var part in style.Split(';'))
+            {
+                int i = part.IndexOf('=');
+                if (i > 0 && part.Substring(0, i).Trim() == key) return part.Substring(i + 1).Trim();
+            }
+            return fallback;
         }
 
         public static SvgDocument PreprocessSvg(string svg, out int width, out int height)
