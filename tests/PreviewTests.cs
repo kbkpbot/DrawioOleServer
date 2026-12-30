@@ -14,6 +14,7 @@ static class PreviewTests
         var result = new SvgNetPreviewConverter().Convert(svg, null, new Native.SIZE { cx = 4783, cy = 1613 });
         RunTests.Assert(result.IsVector, "Expected vector EMF");
         RunTests.Assert(result.Emf != null && result.Emf.Length > 1000, "EMF too small: " + (result.Emf == null ? 0 : result.Emf.Length));
+        RunTests.Assert(result.Wmf != null && result.Wmf.Length > 100, "WMF too small: " + (result.Wmf == null ? 0 : result.Wmf.Length));
 
         // Render EMF back to bitmap and assert non-blank (pale blue #dae8fc present)
         IntPtr hemf = Native.SetEnhMetaFileBits((uint)result.Emf.Length, result.Emf);

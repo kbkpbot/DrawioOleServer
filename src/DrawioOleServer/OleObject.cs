@@ -16,6 +16,7 @@ namespace DrawioOleServer
         IAdviseSink m_advise;
         DiagramData m_data;
         byte[] m_emf;
+        byte[] m_wmf;
         bool m_dirty = true;
         Native.SIZE m_extent = new Native.SIZE { cx = 10000, cy = 6000 };
 
@@ -40,6 +41,7 @@ namespace DrawioOleServer
             PreviewResult r = m_preview.Convert(svg, m_data.PreviewPng, m_extent);
             m_data.PreviewEmf = r.Emf;
             m_emf = r.Emf;
+            m_wmf = r.Wmf;
         }
 
         public void ApplyEditorResult(string xml, string svg, byte[] png)
@@ -170,6 +172,13 @@ namespace DrawioOleServer
                 m.pUnkForRelease = null;
                 return m.union != IntPtr.Zero ? Native.S_OK : Native.E_FAIL;
             }
+            if (f.cfFormat == Native.CF_METAFILEPICT && m_wmf != null && m_wmf.Length > 0)
+            {
+                m.tymed = Native.TYMED_MFPICT;
+                m.union = SvgNetPreviewConverter.BuildMetafilePict(m_wmf, m_extent);
+                m.pUnkForRelease = null;
+                return m.union != IntPtr.Zero ? Native.S_OK : Native.E_FAIL;
+            }
             if (f.cfFormat == Native.CF_UNICODETEXT)
             {
                 byte[] bytes = Encoding.Unicode.GetBytes(m_data.Xml ?? "");
@@ -187,7 +196,7 @@ namespace DrawioOleServer
         public int GetDataHere(ref Native.FORMATETC f, ref Native.STGMEDIUM m) { return Native.DV_E_FORMATETC; }
         public int QueryGetData(ref Native.FORMATETC f)
         {
-            return (f.cfFormat == Native.CF_ENHMETAFILE || f.cfFormat == Native.CF_UNICODETEXT)
+            return (f.cfFormat == Native.CF_ENHMETAFILE || f.cfFormat == Native.CF_METAFILEPICT || f.cfFormat == Native.CF_UNICODETEXT)
                 ? Native.S_OK : Native.DV_E_FORMATETC;
         }
         public int GetCanonicalFormatEtc(ref Native.FORMATETC f, out Native.FORMATETC o) { o = f; return Native.S_OK; }
@@ -220,6 +229,7 @@ namespace DrawioOleServer
     {
         readonly Native.FORMATETC[] m_items = {
             new Native.FORMATETC { cfFormat = Native.CF_ENHMETAFILE, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_ENHMF },
+            new Native.FORMATETC { cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_MFPICT },
             new Native.FORMATETC { cfFormat = Native.CF_UNICODETEXT, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_HGLOBAL }
         };
         int m_index;

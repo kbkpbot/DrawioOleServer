@@ -3,6 +3,7 @@ using System.Reflection;
 
 static class RunTests
 {
+    [STAThread]
     static int Main(string[] args)
     {
         string suite = args.Length > 0 ? args[0] : "all";

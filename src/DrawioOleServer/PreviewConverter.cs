@@ -13,6 +13,7 @@ namespace DrawioOleServer
     public sealed class PreviewResult
     {
         public byte[] Emf;
+        public byte[] Wmf;
         public bool IsVector;
     }
 
@@ -52,7 +53,7 @@ namespace DrawioOleServer
                     {
                         byte[] emf = RenderSvgToEmf(doc, w, h);
                         if (emf != null && emf.Length > 0)
-                            return new PreviewResult { Emf = emf, IsVector = true };
+                            return new PreviewResult { Emf = emf, Wmf = EmfToWmf(emf, w, h), IsVector = true };
                     }
                 }
             }
@@ -61,7 +62,8 @@ namespace DrawioOleServer
             if (pngFallback == null || pngFallback.Length == 0) pngFallback = CreateBlankPng();
             int pw = Math.Max(1, (int)Math.Round(extentHimetric.cx * 96.0 / 2540.0));
             int ph = Math.Max(1, (int)Math.Round(extentHimetric.cy * 96.0 / 2540.0));
-            return new PreviewResult { Emf = PngToEmf(pngFallback, pw, ph), IsVector = false };
+            byte[] fallbackEmf = PngToEmf(pngFallback, pw, ph);
+            return new PreviewResult { Emf = fallbackEmf, Wmf = EmfToWmf(fallbackEmf, pw, ph), IsVector = false };
         }
 
         public static SvgDocument PreprocessSvg(string svg, out int width, out int height)
@@ -156,6 +158,55 @@ namespace DrawioOleServer
                 Native.DeleteEnhMetaFile(hemf);
                 return bytes;
             }
+        }
+
+        delegate int EnumEnhMetaFileProc(IntPtr hdc, IntPtr lpHandletable, IntPtr lpEmr, int cHandles, IntPtr lParam);
+
+        [DllImport("gdi32.dll")] static extern bool EnumEnhMetaFile(IntPtr hdc, IntPtr hemf, EnumEnhMetaFileProc proc, IntPtr lParam, ref Native.RECT lpRect);
+        [DllImport("gdi32.dll")] static extern bool PlayEnhMetaFileRecord(IntPtr hdc, IntPtr lpHandletable, IntPtr lpEMR, uint cHandletables);
+        [DllImport("gdi32.dll")] static extern uint GetMetaFileBitsEx(IntPtr hmf, uint cbBuffer, byte[] lpvData);
+        [DllImport("gdi32.dll")] static extern bool DeleteMetaFile(IntPtr hmf);
+        [DllImport("gdi32.dll")] static extern IntPtr SetMetaFileBitsEx(uint cbBuffer, byte[] lpData);
+
+        public static byte[] EmfToWmf(byte[] emf, int w, int h)
+        {
+            IntPtr hemf = Native.SetEnhMetaFileBits((uint)emf.Length, emf);
+            if (hemf == IntPtr.Zero) return new byte[0];
+            try
+            {
+                IntPtr hdcMeta = Native.CreateMetaFile(null);
+                Native.SetMapMode(hdcMeta, 8 /*MM_ANISOTROPIC*/);
+                Native.SetWindowExtEx(hdcMeta, w, h, IntPtr.Zero);
+                Native.SetViewportExtEx(hdcMeta, w, h, IntPtr.Zero);
+                var rc = new Native.RECT { left = 0, top = 0, right = w, bottom = h };
+                EnumEnhMetaFileProc proc = (hdc, ht, emr, cHandles, lParam) => {
+                    try { PlayEnhMetaFileRecord(hdcMeta, ht, emr, (uint)cHandles); } catch { }
+                    return 1;
+                };
+                bool ok = EnumEnhMetaFile(IntPtr.Zero, hemf, proc, hdcMeta, ref rc);
+                IntPtr hmf = Native.CloseMetaFile(hdcMeta);
+                uint size = GetMetaFileBitsEx(hmf, 0, null);
+                byte[] result = new byte[size];
+                if (size > 0) GetMetaFileBitsEx(hmf, size, result);
+                DeleteMetaFile(hmf);
+                Program.LogWrite("EmfToWmf enum=" + ok + " wmf=" + size);
+                return result;
+            }
+            finally { Native.DeleteEnhMetaFile(hemf); }
+        }
+
+        public static IntPtr BuildMetafilePict(byte[] wmf, Native.SIZE extentHimetric)
+        {
+            int w = Math.Max(1, (int)Math.Round(extentHimetric.cx * 96.0 / 2540.0));
+            int h = Math.Max(1, (int)Math.Round(extentHimetric.cy * 96.0 / 2540.0));
+            IntPtr hmf = SetMetaFileBitsEx((uint)wmf.Length, wmf);
+            IntPtr hg = Native.GlobalAlloc(0x0002, new UIntPtr((uint)Marshal.SizeOf(typeof(Native.METAFILEPICT))));
+            IntPtr p = Native.GlobalLock(hg);
+            Marshal.StructureToPtr(new Native.METAFILEPICT {
+                mm = 8, xExt = (int)(w * 2540.0 / 96.0), yExt = (int)(h * 2540.0 / 96.0), hMF = hmf
+            }, p, false);
+            Native.GlobalUnlock(hg);
+            return hg;
         }
 
         static byte[] CreateBlankPng()

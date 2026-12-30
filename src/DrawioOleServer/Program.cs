@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace DrawioOleServer
 {
@@ -18,19 +19,49 @@ namespace DrawioOleServer
 
         public static void LogWrite(string text) { Log.Write(text); }
 
+        public static void WaitPumped(Task task)
+        {
+            Native.MSG msg;
+            while (!task.IsCompleted)
+            {
+                if (Native.PeekMessage(out msg, IntPtr.Zero, 0, 0, 1))
+                {
+                    Native.TranslateMessage(ref msg);
+                    Native.DispatchMessage(ref msg);
+                }
+                else Thread.Sleep(5);
+            }
+            task.GetAwaiter().GetResult();
+        }
+
+        public static T WaitPumped<T>(Task<T> task)
+        {
+            Native.MSG msg;
+            while (!task.IsCompleted)
+            {
+                if (Native.PeekMessage(out msg, IntPtr.Zero, 0, 0, 1))
+                {
+                    Native.TranslateMessage(ref msg);
+                    Native.DispatchMessage(ref msg);
+                }
+                else Thread.Sleep(5);
+            }
+            return task.GetAwaiter().GetResult();
+        }
+
         public static void AddActiveObject(int delta)
         {
             Interlocked.Add(ref s_activeObjects, delta);
-            CheckExit();
+            CheckExitNow();
         }
 
         public static void AddLock(bool add)
         {
             Interlocked.Add(ref s_lockCount, add ? 1 : -1);
-            CheckExit();
+            CheckExitNow();
         }
 
-        static void CheckExit()
+        public static void CheckExitNow()
         {
             if (Volatile.Read(ref s_staThreadId) >= 0 &&
                 Volatile.Read(ref s_activeObjects) == 0 &&
@@ -71,6 +102,7 @@ namespace DrawioOleServer
 
         public static void RunOnSta(Action action)
         {
+            if (s_staThreadId == -1 && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA) { action(); return; }
             if (s_staPumpHwnd == IntPtr.Zero) throw new InvalidOperationException("STA pump not initialized");
             if (Thread.CurrentThread.ManagedThreadId == s_staThreadId) { action(); return; }
             using (var done = new ManualResetEventSlim(false))
