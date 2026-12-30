@@ -58,6 +58,15 @@ static class EditorTests
         }
         RunTests.Assert(!EditorWindow.IsOpen(obj), "Second editor closes via SC_CLOSE");
         Console.WriteLine("  OK modified object closes and reopens");
+
+        // Idle-exit decision: no premature quit while active, quit after IdleExitMs of inactivity
+        long now = DateTime.UtcNow.Ticks;
+        long ms = TimeSpan.TicksPerSecond;
+        RunTests.Assert(!Program.ShouldQuitNowAt(now, now - 29 * ms, 0, 0), "No quit before idle delay");
+        RunTests.Assert(Program.ShouldQuitNowAt(now, now - 31 * ms, 0, 0), "Quit after idle delay");
+        RunTests.Assert(!Program.ShouldQuitNowAt(now, now - 60 * ms, 1, 0), "No quit while locked");
+        RunTests.Assert(!Program.ShouldQuitNowAt(now, now - 60 * ms, 0, 1), "No quit while editor open");
+        Console.WriteLine("  OK idle-exit decision logic");
         return 0;
     }
 }

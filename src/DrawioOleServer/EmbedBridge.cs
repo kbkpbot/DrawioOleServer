@@ -112,6 +112,7 @@ namespace DrawioOleServer
 
         void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
+            Program.NoteActivity();
             try
             {
                 string json = e.TryGetWebMessageAsString();

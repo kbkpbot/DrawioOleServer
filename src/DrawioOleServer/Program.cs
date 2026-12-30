@@ -61,32 +61,48 @@ namespace DrawioOleServer
             CheckExitNow();
         }
 
+        public const int IdleExitMs = 30000;
         static Timer s_quitTimer;
+        static long s_lastActivityTicks = DateTime.UtcNow.Ticks;
 
         public static void NoteActivity()
         {
-            if (s_quitTimer != null) { s_quitTimer.Dispose(); s_quitTimer = null; }
+            Interlocked.Exchange(ref s_lastActivityTicks, DateTime.UtcNow.Ticks);
+            Timer t = Interlocked.Exchange(ref s_quitTimer, null);
+            if (t != null) t.Dispose();
+        }
+
+        public static bool ShouldQuitNow()
+        {
+            return ShouldQuitNowAt(DateTime.UtcNow.Ticks, Interlocked.Read(ref s_lastActivityTicks),
+                Volatile.Read(ref s_lockCount), EditorWindow.ActiveWindowCount);
+        }
+
+        public static bool ShouldQuitNowAt(long nowTicks, long lastActivityTicks, int lockCount, int windowCount)
+        {
+            return lockCount == 0 && windowCount == 0 &&
+                   nowTicks - lastActivityTicks >= TimeSpan.FromMilliseconds(IdleExitMs).Ticks;
         }
 
         public static void CheckExitNow()
         {
             if (Volatile.Read(ref s_staThreadId) < 0 || s_staPumpHwnd == IntPtr.Zero) return;
-            if (Volatile.Read(ref s_activeObjects) != 0 ||
-                Volatile.Read(ref s_lockCount) != 0 ||
-                EditorWindow.ActiveWindowCount != 0)
+            if (Volatile.Read(ref s_lockCount) != 0 || EditorWindow.ActiveWindowCount != 0)
             {
                 NoteActivity();
                 return;
             }
-            // Delay exit: the container may re-activate the same embedded object shortly
-            // after the editor window closes (second double-click). Any activity cancels it.
-            if (s_quitTimer == null)
-                s_quitTimer = new Timer(_ => {
-                    if (Volatile.Read(ref s_activeObjects) == 0 &&
-                        Volatile.Read(ref s_lockCount) == 0 &&
-                        EditorWindow.ActiveWindowCount == 0)
+            // Idle-based delayed exit: containers may release object references without calling
+            // IOleObject::Close, so refcounts alone cannot detect when the server is unused.
+            // Any COM call refreshes s_lastActivityTicks and cancels the timer.
+            if (Volatile.Read(ref s_quitTimer) == null)
+            {
+                Timer t = new Timer(_ => {
+                    if (ShouldQuitNow())
                         Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, new IntPtr(-1));
-                }, null, 30000, Timeout.Infinite);
+                }, null, IdleExitMs, Timeout.Infinite);
+                if (Interlocked.CompareExchange(ref s_quitTimer, t, null) != null) t.Dispose();
+            }
         }
 
         static void InitStaPump()
@@ -105,7 +121,13 @@ namespace DrawioOleServer
         {
             if (msg == Native.WM_RUN_ON_STA)
             {
-                if (lParam == new IntPtr(-1)) { Native.PostQuitMessage(0); return IntPtr.Zero; }
+                if (lParam == new IntPtr(-1))
+                {
+                    // Final guard against the race where a new DoVerb arrived just as the timer fired
+                    if (!ShouldQuitNow()) { CheckExitNow(); return IntPtr.Zero; }
+                    Native.PostQuitMessage(0);
+                    return IntPtr.Zero;
+                }
                 GCHandle h = GCHandle.FromIntPtr(lParam);
                 var state = (Tuple<Action, ManualResetEventSlim>)h.Target;
                 h.Free();

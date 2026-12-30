@@ -45,7 +45,9 @@ try {
   Write-Host "1st HWND=$h1"
   [XClick]::ClickX($h1)
   for ($i=0; $i -lt 50 -and [XClick]::IsWindow($h1); $i++) { Start-Sleep -Milliseconds 200 }
+  if ([XClick]::IsWindow($h1)) { [XClick]::ClickX($h1); Start-Sleep -Seconds 2 }
   Write-Host "After real X click IsWindow=$([XClick]::IsWindow($h1))"
+  if ([XClick]::IsWindow($h1)) { throw 'Editor did not close on real X click' }
   Write-Host "2nd Activate..."
   try { $shape.OLEFormat.Activate() } catch { Write-Host "ERR $($_.Exception.Message)" }
   Start-Sleep -Seconds 4

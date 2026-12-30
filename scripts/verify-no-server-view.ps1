@@ -8,7 +8,12 @@ $hasBin = ($z.Entries | Where-Object { $_.FullName -like 'ppt/embeddings/oleObje
 $hasEmf = ($z.Entries | Where-Object { $_.FullName -like 'ppt/media/image*.emf' }).Count -gt 0
 $z.Dispose()
 if (-not ($hasBin -and $hasEmf)) { throw 'OLE binary or EMF preview missing' }
-$ppt = New-Object -ComObject PowerPoint.Application
+$ppt = $null
+for ($i = 0; $i -lt 5 -and -not $ppt; $i++) {
+  try { $ppt = New-Object -ComObject PowerPoint.Application }
+  catch { Start-Sleep -Seconds 2 }
+}
+if (-not $ppt) { throw 'PowerPoint COM unavailable' }
 try {
   $pres = $ppt.Presentations.Open($target, -1, 0, 0)
   $shapes = $pres.Slides.Item(1).Shapes

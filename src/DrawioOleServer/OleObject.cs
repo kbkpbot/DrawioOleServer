@@ -104,7 +104,7 @@ namespace DrawioOleServer
         }
 
         // --- IOleObject ---
-        public int SetClientSite(IOleClientSite pClientSite) { m_site = pClientSite; return Native.S_OK; }
+        public int SetClientSite(IOleClientSite pClientSite) { Program.NoteActivity(); m_site = pClientSite; return Native.S_OK; }
         public int GetClientSite(out IOleClientSite ppClientSite) { ppClientSite = m_site; return Native.S_OK; }
         public int SetHostNames(string szContainerApp, string szContainerObj) { return Native.S_OK; }
         public int Close(uint dwSaveOption)
@@ -174,6 +174,7 @@ namespace DrawioOleServer
         public int IsDirty() { lock (m_sync) return m_dirty ? Native.S_OK : Native.S_FALSE; }
         public int InitNew(IStorage pStg)
         {
+            Program.NoteActivity();
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStg, ref clsid);
             lock (m_sync) { OleStorage.SaveTo(pStg, m_data); m_dirty = false; }
@@ -181,6 +182,7 @@ namespace DrawioOleServer
         }
         public int Load(IStorage pStg)
         {
+            Program.NoteActivity();
             lock (m_sync)
             {
                 m_data = OleStorage.LoadFrom(pStg);
@@ -197,6 +199,7 @@ namespace DrawioOleServer
         }
         public int Save(IStorage pStgSave, int fSameAsLoad)
         {
+            Program.NoteActivity();
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStgSave, ref clsid);
             lock (m_sync) { OleStorage.SaveTo(pStgSave, m_data); m_dirty = false; }
@@ -245,6 +248,7 @@ namespace DrawioOleServer
         // --- IViewObject2 ---
         public int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, uint dwContinue)
         {
+            Program.NoteActivity();
             if (lprcBounds == IntPtr.Zero || hdcDraw == IntPtr.Zero) return Native.S_OK;
             byte[] emf;
             lock (m_sync) emf = m_emf;
@@ -268,6 +272,7 @@ namespace DrawioOleServer
         // --- IDataObject ---
         public int GetData(ref Native.FORMATETC f, out Native.STGMEDIUM m)
         {
+            Program.NoteActivity();
             m = new Native.STGMEDIUM();
             Program.LogWrite("IDataObject.GetData cf=" + f.cfFormat + " tymed=" + f.tymed);
             if (f.dwAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
