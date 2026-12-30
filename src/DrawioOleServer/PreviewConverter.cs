@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -73,9 +74,8 @@ namespace DrawioOleServer
             string xml = OleStorage.UnwrapDiagramXml(diagramXml);
             var doc = XDocument.Parse(xml);
             var cells = doc.Descendants().Where(e => e.Name.LocalName == "mxCell").ToList();
-            var verts = new System.Collections.Generic.Dictionary<string, double[]>();
-            var edges = new StringBuilder();
-            var shapes = new StringBuilder();
+            var verts = new Dictionary<string, double[]>();
+            var outSvg = new StringBuilder();
             double minX = 0, minY = 0, maxX = 200, maxY = 100;
             var inv = System.Globalization.CultureInfo.InvariantCulture;
 
@@ -88,82 +88,113 @@ namespace DrawioOleServer
                 double w = Num(geo.Attribute("width"), 120), h = Num(geo.Attribute("height"), 60);
                 string id = (string)cell.Attribute("id");
                 if (!string.IsNullOrEmpty(id)) verts[id] = new[] { x, y, w, h };
-                minX = Math.Min(minX, x - 10); minY = Math.Min(minY, y - 10);
-                maxX = Math.Max(maxX, x + w + 10); maxY = Math.Max(maxY, y + h + 10);
-                string style = (string)cell.Attribute("style") ?? "";
-                string value = (string)cell.Attribute("value") ?? "";
-                string fill = GetStyle(style, "fillColor", "#dae8fc");
-                string stroke = GetStyle(style, "strokeColor", "#6c8ebf");
-                double sw = Num(GetStyle(style, "strokeWidth", "1"), 1);
-                string rx = "";
-                if (style.Contains("rounded=1"))
-                {
-                    double arc = Num(GetStyle(style, "arcSize", "15"), 15);
-                    double r = Math.Min(w, h) * Math.Min(100, arc) / 100.0;
-                    if (r < 1) r = 8;
-                    rx = " rx=\"" + r.ToString(inv) + "\" ry=\"" + r.ToString(inv) + "\"";
-                }
-                shapes.Append("<g><rect x=\"").Append(x.ToString(inv)).Append("\" y=\"").Append(y.ToString(inv))
-                  .Append("\" width=\"").Append(w.ToString(inv)).Append("\" height=\"").Append(h.ToString(inv))
-                  .Append("\"").Append(rx).Append(" fill=\"").Append(fill)
-                  .Append("\" stroke=\"").Append(stroke).Append("\" stroke-width=\"").Append(sw.ToString(inv)).Append("\"/>");
-                if (!string.IsNullOrEmpty(value))
-                {
-                    double fs = Num(GetStyle(style, "fontSize", "12"), 12);
-                    string font = GetStyle(style, "fontFamily", "Helvetica");
-                    string textColor = IsDark(fill) ? "#ffffff" : "#000000";
-                    shapes.Append("<text x=\"").Append((x + w / 2).ToString(inv)).Append("\" y=\"")
-                      .Append((y + h / 2 + fs * 0.35).ToString(inv))
-                      .Append("\" fill=\"").Append(textColor).Append("\" font-family=\"").Append(System.Security.SecurityElement.Escape(font))
-                      .Append("\" font-size=\"").Append(fs.ToString(inv)).Append("px\" text-anchor=\"middle\">")
-                      .Append(System.Security.SecurityElement.Escape(value)).Append("</text>");
-                }
-                shapes.Append("</g>");
             }
 
+            // Preserve the original mxCell document order so background shapes stay behind edges,
+            // matching draw.io's own SVG z-order.
             foreach (var cell in cells)
             {
-                if ((string)cell.Attribute("edge") != "1") continue;
                 var geo = cell.Elements().FirstOrDefault(e => e.Name.LocalName == "mxGeometry");
                 if (geo == null) continue;
-                double[] start = null, end = null;
-                var sp = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "sourcePoint");
-                var tp = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "targetPoint");
-                if (sp != null) start = new[] { Num(sp.Attribute("x"), 0), Num(sp.Attribute("y"), 0) };
-                if (tp != null) end = new[] { Num(tp.Attribute("x"), 0), Num(tp.Attribute("y"), 0) };
-                double[] sv, tv;
-                if (start == null && verts.TryGetValue((string)cell.Attribute("source") ?? "", out sv))
-                    start = new[] { sv[0] + sv[2] / 2, sv[1] + sv[3] / 2 };
-                if (end == null && verts.TryGetValue((string)cell.Attribute("target") ?? "", out tv))
-                    end = new[] { tv[0] + tv[2] / 2, tv[1] + tv[3] / 2 };
-                var points = new System.Collections.Generic.List<double[]>();
-                if (start != null) points.Add(start);
-                var arr = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "points");
-                if (arr != null)
-                    foreach (var pt in arr.Elements().Where(e => e.Name.LocalName == "mxPoint"))
+                if ((string)cell.Attribute("vertex") == "1")
+                {
+                    double x = Num(geo.Attribute("x"), 0), y = Num(geo.Attribute("y"), 0);
+                    double w = Num(geo.Attribute("width"), 120), h = Num(geo.Attribute("height"), 60);
+                    minX = Math.Min(minX, x - 10); minY = Math.Min(minY, y - 10);
+                    maxX = Math.Max(maxX, x + w + 10); maxY = Math.Max(maxY, y + h + 10);
+                    string style = (string)cell.Attribute("style") ?? "";
+                    string value = (string)cell.Attribute("value") ?? "";
+                    string fill = GetStyle(style, "fillColor", "#dae8fc");
+                    string stroke = GetStyle(style, "strokeColor", "#6c8ebf");
+                    double sw = Num(GetStyle(style, "strokeWidth", "1"), 1);
+                    string rx = "";
+                    if (style.Contains("rounded=1"))
                     {
-                        var p = new[] { Num(pt.Attribute("x"), 0), Num(pt.Attribute("y"), 0) };
-                        points.Add(p);
-                        minX = Math.Min(minX, p[0] - 10); minY = Math.Min(minY, p[1] - 10);
-                        maxX = Math.Max(maxX, p[0] + 10); maxY = Math.Max(maxY, p[1] + 10);
+                        double arc = Num(GetStyle(style, "arcSize", "15"), 15);
+                        double r = Math.Min(w, h) * Math.Min(100, arc) / 100.0;
+                        if (r < 1) r = 8;
+                        rx = " rx=\"" + r.ToString(inv) + "\" ry=\"" + r.ToString(inv) + "\"";
                     }
-                if (end != null) points.Add(end);
-                if (points.Count < 2) continue;
-                string style = (string)cell.Attribute("style") ?? "";
-                string stroke = GetStyle(style, "strokeColor", "#231f20");
-                double sw = Num(GetStyle(style, "strokeWidth", "1.5"), 1.5);
-                var d = new StringBuilder("M ").Append(points[0][0].ToString(inv)).Append(' ').Append(points[0][1].ToString(inv));
-                for (int i = 1; i < points.Count; i++)
-                    d.Append(" L ").Append(points[i][0].ToString(inv)).Append(' ').Append(points[i][1].ToString(inv));
-                edges.Append("<path d=\"").Append(d).Append("\" fill=\"none\" stroke=\"").Append(stroke)
-                  .Append("\" stroke-width=\"").Append(sw.ToString(inv)).Append("\"/>");
+                    outSvg.Append("<g><rect x=\"").Append(x.ToString(inv)).Append("\" y=\"").Append(y.ToString(inv))
+                      .Append("\" width=\"").Append(w.ToString(inv)).Append("\" height=\"").Append(h.ToString(inv))
+                      .Append("\"").Append(rx).Append(" fill=\"").Append(fill)
+                      .Append("\" stroke=\"").Append(stroke).Append("\" stroke-width=\"").Append(sw.ToString(inv)).Append("\"/>");
+                    if (!string.IsNullOrEmpty(value))
+                    {
+                        double fs = Num(GetStyle(style, "fontSize", "12"), 12);
+                        string font = GetStyle(style, "fontFamily", "Helvetica");
+                        string textColor = IsDark(fill) ? "#ffffff" : "#000000";
+                        outSvg.Append("<text x=\"").Append((x + w / 2).ToString(inv)).Append("\" y=\"")
+                          .Append((y + h / 2 + fs * 0.35).ToString(inv))
+                          .Append("\" fill=\"").Append(textColor).Append("\" font-family=\"").Append(System.Security.SecurityElement.Escape(font))
+                          .Append("\" font-size=\"").Append(fs.ToString(inv)).Append("px\" text-anchor=\"middle\">")
+                          .Append(System.Security.SecurityElement.Escape(value)).Append("</text>");
+                    }
+                    outSvg.Append("</g>");
+                }
+                else if ((string)cell.Attribute("edge") == "1")
+                {
+                    double[] start = null, end = null;
+                    var sp = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "sourcePoint");
+                    var tp = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "targetPoint");
+                    if (sp != null) start = new[] { Num(sp.Attribute("x"), 0), Num(sp.Attribute("y"), 0) };
+                    if (tp != null) end = new[] { Num(tp.Attribute("x"), 0), Num(tp.Attribute("y"), 0) };
+                    double[] sv, tv;
+                    if (start == null && verts.TryGetValue((string)cell.Attribute("source") ?? "", out sv))
+                        start = new[] { sv[0] + sv[2] / 2, sv[1] + sv[3] / 2 };
+                    if (end == null && verts.TryGetValue((string)cell.Attribute("target") ?? "", out tv))
+                        end = new[] { tv[0] + tv[2] / 2, tv[1] + tv[3] / 2 };
+                    var points = new List<double[]>();
+                    if (start != null) points.Add(start);
+                    var arr = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "points");
+                    if (arr != null)
+                        foreach (var pt in arr.Elements().Where(e => e.Name.LocalName == "mxPoint"))
+                        {
+                            var p = new[] { Num(pt.Attribute("x"), 0), Num(pt.Attribute("y"), 0) };
+                            points.Add(p);
+                            minX = Math.Min(minX, p[0] - 10); minY = Math.Min(minY, p[1] - 10);
+                            maxX = Math.Max(maxX, p[0] + 10); maxY = Math.Max(maxY, p[1] + 10);
+                        }
+                    if (end != null) points.Add(end);
+                    if (points.Count < 2) continue;
+                    string style = (string)cell.Attribute("style") ?? "";
+                    string stroke = GetStyle(style, "strokeColor", "#231f20");
+                    double sw = Num(GetStyle(style, "strokeWidth", "1.5"), 1.5);
+                    outSvg.Append("<path d=\"").Append(RoundedPath(points, 10, inv))
+                      .Append("\" fill=\"none\" stroke=\"").Append(stroke)
+                      .Append("\" stroke-width=\"").Append(sw.ToString(inv)).Append("\"/>");
+                }
             }
 
             double vw = Math.Max(1, maxX - minX), vh = Math.Max(1, maxY - minY);
             return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + (int)Math.Ceiling(vw) +
                 "px\" height=\"" + (int)Math.Ceiling(vh) + "px\" viewBox=\"" +
                 minX.ToString(inv) + " " + minY.ToString(inv) + " " + vw.ToString(inv) + " " + vh.ToString(inv) +
-                "\">" + edges + shapes + "</svg>";
+                "\">" + outSvg + "</svg>";
+        }
+
+        static string RoundedPath(List<double[]> p, double radius, System.Globalization.CultureInfo inv)
+        {
+            var d = new StringBuilder("M ").Append(p[0][0].ToString(inv)).Append(' ').Append(p[0][1].ToString(inv));
+            for (int i = 1; i < p.Count - 1; i++)
+            {
+                double[] a = p[i - 1], b = p[i], c = p[i + 1];
+                double d1 = Math.Sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
+                double d2 = Math.Sqrt((c[0] - b[0]) * (c[0] - b[0]) + (c[1] - b[1]) * (c[1] - b[1]));
+                double r = Math.Min(radius, Math.Min(d1 / 2, d2 / 2));
+                if (r < 0.5 || d1 < 0.001 || d2 < 0.001)
+                {
+                    d.Append(" L ").Append(b[0].ToString(inv)).Append(' ').Append(b[1].ToString(inv));
+                    continue;
+                }
+                double ax = b[0] - r * (b[0] - a[0]) / d1, ay = b[1] - r * (b[1] - a[1]) / d1;
+                double bx = b[0] + r * (c[0] - b[0]) / d2, by = b[1] + r * (c[1] - b[1]) / d2;
+                d.Append(" L ").Append(ax.ToString(inv)).Append(' ').Append(ay.ToString(inv))
+                 .Append(" Q ").Append(b[0].ToString(inv)).Append(' ').Append(b[1].ToString(inv))
+                 .Append(' ').Append(bx.ToString(inv)).Append(' ').Append(by.ToString(inv));
+            }
+            var last = p[p.Count - 1];
+            return d.Append(" L ").Append(last[0].ToString(inv)).Append(' ').Append(last[1].ToString(inv)).ToString();
         }
 
         static bool IsDark(string color)

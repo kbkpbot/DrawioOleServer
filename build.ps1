@@ -10,7 +10,9 @@ $common = @('/nologo', '/nostdlib+', '/platform:x64',
   "/r:$ref\System.Drawing.dll", "/r:$ref\System.Web.Extensions.dll", "/r:$ref\System.Xml.Linq.dll",
   "/r:$ref\System.Windows.Forms.dll")
 if ($Target -in @('Server', 'All')) {
-  & $csc @common /target:winexe "/out:$out\DrawioOleServer.exe" `
+  $icon = Join-Path $root 'webapp\favicon.ico'
+  $iconArg = if (Test-Path $icon) { "/win32icon:$icon" } else { '' }
+  & $csc @common /target:winexe $iconArg "/out:$out\DrawioOleServer.exe" `
     "/r:$root\vendor\Microsoft.Web.WebView2.Core.dll" "/r:$root\vendor\Svg.dll" `
     (Get-ChildItem "$root\src\DrawioOleServer\*.cs" | ForEach-Object FullName)
   if ($LASTEXITCODE -ne 0) { throw 'Server build failed' }

@@ -19,6 +19,8 @@ Run-Step 'scripts\test-ppt-edit.ps1'
 if (Get-ChildItem (Join-Path $root '*.drawio') -ErrorAction SilentlyContinue) {
   Run-Step 'scripts\test-real-file.ps1'
   Run-Step 'scripts\test-wps.ps1'
+  Run-Step 'scripts\test-close-editor.ps1'
+  Run-Step 'scripts\test-close-editor-wps.ps1'
 }
 
 Write-Host '=== no-server view ==='

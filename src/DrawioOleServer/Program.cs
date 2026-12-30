@@ -94,10 +94,18 @@ namespace DrawioOleServer
                 h.Free();
                 try { state.Item1(); }
                 catch (Exception ex) { Log.Write("STA action exception: " + ex); }
-                finally { state.Item2.Set(); }
+                finally { if (state.Item2 != null) state.Item2.Set(); }
                 return IntPtr.Zero;
             }
             return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+        }
+
+        public static void PostSta(Action action)
+        {
+            if (s_staPumpHwnd == IntPtr.Zero) { action(); return; }
+            GCHandle h = GCHandle.Alloc(Tuple.Create(action, (ManualResetEventSlim)null));
+            if (!Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, GCHandle.ToIntPtr(h)))
+                h.Free();
         }
 
         public static void RunOnSta(Action action)

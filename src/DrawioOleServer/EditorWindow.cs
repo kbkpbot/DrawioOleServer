@@ -15,6 +15,7 @@ namespace DrawioOleServer
         const uint WS_CLIPCHILDREN = 0x02000000;
         const uint WS_CLIPSIBLINGS = 0x04000000;
         static readonly Dictionary<DrawioOleObject, EditorWindow> s_windows = new Dictionary<DrawioOleObject, EditorWindow>();
+        static System.Drawing.Icon s_icon;
         static CoreWebView2Environment s_env;
         static Program.WndProcDelegate s_wndProc;
         static bool s_classRegistered;
@@ -88,11 +89,21 @@ namespace DrawioOleServer
         {
             if (!s_classRegistered)
             {
+                if (s_icon == null)
+                {
+                    try
+                    {
+                        string iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "webapp", "favicon.ico");
+                        if (File.Exists(iconPath)) s_icon = new System.Drawing.Icon(iconPath);
+                    }
+                    catch (Exception ex) { Program.LogWrite("Icon load failed: " + ex.Message); }
+                }
                 s_wndProc = WndProc;
                 Native.WNDCLASS wc = new Native.WNDCLASS();
                 wc.lpfnWndProc = Marshal.GetFunctionPointerForDelegate(s_wndProc);
                 wc.hInstance = Native.GetModuleHandle(null);
                 wc.hbrBackground = Native.GetSysColorBrush(5);
+                wc.hIcon = s_icon != null ? s_icon.Handle : IntPtr.Zero;
                 wc.lpszClassName = CLASS_NAME;
                 Native.RegisterClass(ref wc);
                 s_classRegistered = true;
@@ -101,6 +112,11 @@ namespace DrawioOleServer
                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                 60, 60, 1100, 720, IntPtr.Zero, IntPtr.Zero, Native.GetModuleHandle(null), IntPtr.Zero);
             if (m_hwnd == IntPtr.Zero) throw new InvalidOperationException("CreateWindowEx failed");
+            if (s_icon != null)
+            {
+                Native.SendMessage(m_hwnd, 0x0080 /*WM_SETICON*/, new IntPtr(1 /*ICON_BIG*/), s_icon.Handle);
+                Native.SendMessage(m_hwnd, 0x0080 /*WM_SETICON*/, new IntPtr(0 /*ICON_SMALL*/), s_icon.Handle);
+            }
             Native.ShowWindow(m_hwnd, 9);
             InitWebView2(1100, 720);
             Native.SetForegroundWindow(m_hwnd);
@@ -120,6 +136,8 @@ namespace DrawioOleServer
             m_controller.Bounds = new Rectangle(0, 0, w, h);
             m_controller.IsVisible = true;
             CoreWebView2 webview = m_controller.CoreWebView2;
+            webview.Settings.AreDefaultScriptDialogsEnabled = false; // prevent JS confirm/beforeunload from blocking close
+            webview.WindowCloseRequested += (s, e) => Program.PostSta(() => CloseIfOwner(m_owner));
             string webapp = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "webapp");
             webview.SetVirtualHostNameToFolderMapping(VIRTUAL_HOST, webapp, CoreWebView2HostResourceAccessKind.Allow);
             m_bridge = new EmbedBridge(webview, m_owner, () => CloseIfOwner(m_owner));
@@ -139,8 +157,7 @@ namespace DrawioOleServer
 
         void DisposeWindow()
         {
-            if (m_controller != null) { try { m_controller.Close(); } catch { } m_controller = null; }
-            if (m_hwnd != IntPtr.Zero) { Native.DestroyWindow(m_hwnd); m_hwnd = IntPtr.Zero; }
+            if (m_hwnd != IntPtr.Zero) Native.PostMessage(m_hwnd, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
         }
 
         IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -161,10 +178,19 @@ namespace DrawioOleServer
                 }
                 return IntPtr.Zero;
             }
-            if (msg == 0x0010 /*WM_CLOSE*/)
+            if (msg == 0x0002 /*WM_DESTROY*/)
             {
-                DisposeWindow();
+                // Let DefWindowProc handle WM_CLOSE -> DestroyWindow; do all cleanup here
+                // so reentrant SC_CLOSE/WM_CLOSE dispatch can never lose the close request.
                 lock (s_windows) s_windows.Remove(m_owner);
+                m_hwnd = IntPtr.Zero;
+                CoreWebView2Controller controller = m_controller;
+                m_controller = null;
+                if (controller != null)
+                {
+                    CoreWebView2Controller captured = controller;
+                    Program.PostSta(() => { try { captured.Close(); } catch { } });
+                }
                 Program.CheckExitNow();
                 return IntPtr.Zero;
             }
