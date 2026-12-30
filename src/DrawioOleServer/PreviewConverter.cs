@@ -31,6 +31,7 @@ namespace DrawioOleServer
             Check("ExCSS");
             Check("System.Memory, Version=4.0.1.2");
             Check("System.Runtime.CompilerServices.Unsafe, Version=4.0.4.1");
+            Check("System.Numerics.Vectors, Version=4.1.4.0");
         }
 
         static void Check(string assemblyName)
@@ -72,41 +73,109 @@ namespace DrawioOleServer
             string xml = OleStorage.UnwrapDiagramXml(diagramXml);
             var doc = XDocument.Parse(xml);
             var cells = doc.Descendants().Where(e => e.Name.LocalName == "mxCell").ToList();
-            var sb = new StringBuilder();
+            var verts = new System.Collections.Generic.Dictionary<string, double[]>();
+            var edges = new StringBuilder();
+            var shapes = new StringBuilder();
             double minX = 0, minY = 0, maxX = 200, maxY = 100;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+
             foreach (var cell in cells)
             {
-                string style = (string)cell.Attribute("style") ?? "";
-                string value = (string)cell.Attribute("value") ?? "";
+                if ((string)cell.Attribute("vertex") != "1") continue;
                 var geo = cell.Elements().FirstOrDefault(e => e.Name.LocalName == "mxGeometry");
-                if (geo == null || (string)cell.Attribute("vertex") != "1") continue;
-                double x, y, w, h;
-                if (!double.TryParse((string)geo.Attribute("x"), out x)) x = 0;
-                if (!double.TryParse((string)geo.Attribute("y"), out y)) y = 0;
-                if (!double.TryParse((string)geo.Attribute("width"), out w)) w = 120;
-                if (!double.TryParse((string)geo.Attribute("height"), out h)) h = 60;
+                if (geo == null) continue;
+                double x = Num(geo.Attribute("x"), 0), y = Num(geo.Attribute("y"), 0);
+                double w = Num(geo.Attribute("width"), 120), h = Num(geo.Attribute("height"), 60);
+                string id = (string)cell.Attribute("id");
+                if (!string.IsNullOrEmpty(id)) verts[id] = new[] { x, y, w, h };
                 minX = Math.Min(minX, x - 10); minY = Math.Min(minY, y - 10);
                 maxX = Math.Max(maxX, x + w + 10); maxY = Math.Max(maxY, y + h + 10);
+                string style = (string)cell.Attribute("style") ?? "";
+                string value = (string)cell.Attribute("value") ?? "";
                 string fill = GetStyle(style, "fillColor", "#dae8fc");
                 string stroke = GetStyle(style, "strokeColor", "#6c8ebf");
-                string rx = style.Contains("rounded=1") ? " rx=\"8\" ry=\"8\"" : "";
-                sb.Append("<g><rect x=\"").Append(x).Append("\" y=\"").Append(y)
-                  .Append("\" width=\"").Append(w).Append("\" height=\"").Append(h)
+                double sw = Num(GetStyle(style, "strokeWidth", "1"), 1);
+                string rx = "";
+                if (style.Contains("rounded=1"))
+                {
+                    double arc = Num(GetStyle(style, "arcSize", "15"), 15);
+                    double r = Math.Min(w, h) * Math.Min(100, arc) / 100.0;
+                    if (r < 1) r = 8;
+                    rx = " rx=\"" + r.ToString(inv) + "\" ry=\"" + r.ToString(inv) + "\"";
+                }
+                shapes.Append("<g><rect x=\"").Append(x.ToString(inv)).Append("\" y=\"").Append(y.ToString(inv))
+                  .Append("\" width=\"").Append(w.ToString(inv)).Append("\" height=\"").Append(h.ToString(inv))
                   .Append("\"").Append(rx).Append(" fill=\"").Append(fill)
-                  .Append("\" stroke=\"").Append(stroke).Append("\"/>");
+                  .Append("\" stroke=\"").Append(stroke).Append("\" stroke-width=\"").Append(sw.ToString(inv)).Append("\"/>");
                 if (!string.IsNullOrEmpty(value))
-                    sb.Append("<text x=\"").Append(x + w / 2).Append("\" y=\"").Append(y + h / 2 + 4)
-                      .Append("\" fill=\"#000000\" font-family=\"Helvetica\" font-size=\"12px\" text-anchor=\"middle\">")
+                {
+                    double fs = Num(GetStyle(style, "fontSize", "12"), 12);
+                    string font = GetStyle(style, "fontFamily", "Helvetica");
+                    shapes.Append("<text x=\"").Append((x + w / 2).ToString(inv)).Append("\" y=\"")
+                      .Append((y + h / 2 + fs * 0.35).ToString(inv))
+                      .Append("\" fill=\"#000000\" font-family=\"").Append(System.Security.SecurityElement.Escape(font))
+                      .Append("\" font-size=\"").Append(fs.ToString(inv)).Append("px\" text-anchor=\"middle\">")
                       .Append(System.Security.SecurityElement.Escape(value)).Append("</text>");
-                sb.Append("</g>");
+                }
+                shapes.Append("</g>");
             }
+
+            foreach (var cell in cells)
+            {
+                if ((string)cell.Attribute("edge") != "1") continue;
+                var geo = cell.Elements().FirstOrDefault(e => e.Name.LocalName == "mxGeometry");
+                if (geo == null) continue;
+                double[] start = null, end = null;
+                var sp = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "sourcePoint");
+                var tp = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "targetPoint");
+                if (sp != null) start = new[] { Num(sp.Attribute("x"), 0), Num(sp.Attribute("y"), 0) };
+                if (tp != null) end = new[] { Num(tp.Attribute("x"), 0), Num(tp.Attribute("y"), 0) };
+                double[] sv, tv;
+                if (start == null && verts.TryGetValue((string)cell.Attribute("source") ?? "", out sv))
+                    start = new[] { sv[0] + sv[2] / 2, sv[1] + sv[3] / 2 };
+                if (end == null && verts.TryGetValue((string)cell.Attribute("target") ?? "", out tv))
+                    end = new[] { tv[0] + tv[2] / 2, tv[1] + tv[3] / 2 };
+                var points = new System.Collections.Generic.List<double[]>();
+                if (start != null) points.Add(start);
+                var arr = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "points");
+                if (arr != null)
+                    foreach (var pt in arr.Elements().Where(e => e.Name.LocalName == "mxPoint"))
+                    {
+                        var p = new[] { Num(pt.Attribute("x"), 0), Num(pt.Attribute("y"), 0) };
+                        points.Add(p);
+                        minX = Math.Min(minX, p[0] - 10); minY = Math.Min(minY, p[1] - 10);
+                        maxX = Math.Max(maxX, p[0] + 10); maxY = Math.Max(maxY, p[1] + 10);
+                    }
+                if (end != null) points.Add(end);
+                if (points.Count < 2) continue;
+                string style = (string)cell.Attribute("style") ?? "";
+                string stroke = GetStyle(style, "strokeColor", "#231f20");
+                double sw = Num(GetStyle(style, "strokeWidth", "1.5"), 1.5);
+                var d = new StringBuilder("M ").Append(points[0][0].ToString(inv)).Append(' ').Append(points[0][1].ToString(inv));
+                for (int i = 1; i < points.Count; i++)
+                    d.Append(" L ").Append(points[i][0].ToString(inv)).Append(' ').Append(points[i][1].ToString(inv));
+                edges.Append("<path d=\"").Append(d).Append("\" fill=\"none\" stroke=\"").Append(stroke)
+                  .Append("\" stroke-width=\"").Append(sw.ToString(inv)).Append("\"/>");
+            }
+
             double vw = Math.Max(1, maxX - minX), vh = Math.Max(1, maxY - minY);
             return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + (int)Math.Ceiling(vw) +
                 "px\" height=\"" + (int)Math.Ceiling(vh) + "px\" viewBox=\"" +
-                minX.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " +
-                minY.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " +
-                vw.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " +
-                vh.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\">" + sb + "</svg>";
+                minX.ToString(inv) + " " + minY.ToString(inv) + " " + vw.ToString(inv) + " " + vh.ToString(inv) +
+                "\">" + edges + shapes + "</svg>";
+        }
+
+        static double Num(XAttribute attr, double fallback)
+        {
+            return attr == null ? fallback : Num(attr.Value, fallback);
+        }
+
+        static double Num(string text, double fallback)
+        {
+            if (text == null) return fallback;
+            double v;
+            return double.TryParse(text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out v) ? v : fallback;
         }
 
         static string GetStyle(string style, string key, string fallback)
@@ -168,8 +237,6 @@ namespace DrawioOleServer
                     hdc = IntPtr.Zero;
                     using (Graphics g = Graphics.FromImage(mf))
                     {
-                        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                         doc.Draw(g, new SizeF(w, h));
                     }
                     hemf = mf.GetHenhmetafile();

@@ -43,6 +43,7 @@ Get-NugetDll 'svg' '3.4.8' 'lib/net472/Svg.dll' 'Svg.dll'
 Get-NugetDll 'excss' '4.2.3' 'lib/net48/ExCSS.dll' 'ExCSS.dll'
 Get-NugetDll 'system.memory' '4.5.5' 'lib/net461/System.Memory.dll' 'System.Memory.dll'
 Get-NugetDll 'system.runtime.compilerservices.unsafe' '4.5.3' 'lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.dll' 'System.Runtime.CompilerServices.Unsafe.dll'
+Get-NugetDll 'system.numerics.vectors' '4.5.0' 'lib/net46/System.Numerics.Vectors.dll' 'System.Numerics.Vectors.dll'
 $vs = 'C:\Program Files\Microsoft Visual Studio\2022\Community'
 Copy-Item "$vs\Common7\IDE\PrivateAssemblies\Microsoft.Web.WebView2.Core.dll" $vendor -Force
 Copy-Item "$vs\Common7\IDE\CommonExtensions\Microsoft\Markdown\runtimes\win-x64\native\WebView2Loader.dll" $vendor -Force

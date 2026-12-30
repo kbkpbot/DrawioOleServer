@@ -52,6 +52,22 @@ static class PreviewTests
         var fb = new SvgNetPreviewConverter().Convert("not-valid-svg", pngBytes, new Native.SIZE { cx = 4783, cy = 1613 });
         RunTests.Assert(!fb.IsVector && fb.Emf.Length > 100, "PNG fallback EMF");
         Console.WriteLine("  OK PNG fallback " + fb.Emf.Length + " bytes");
+
+        // Regression: decimal SVG coordinates require System.Numerics.Vectors for SvgUnitConverter
+        string decimalSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"60\" viewBox=\"0 0 120 60\">" +
+            "<rect x=\"10.5\" y=\"5.5\" width=\"100.25\" height=\"40.75\" fill=\"#6d6e71\" stroke=\"none\"/></svg>";
+        int dw, dh;
+        Svg.SvgDocument ddoc = SvgNetPreviewConverter.PreprocessSvg(decimalSvg, out dw, out dh);
+        using (var db = new Bitmap(dw, dh))
+        using (Graphics dg = Graphics.FromImage(db))
+        {
+            dg.Clear(Color.White);
+            ddoc.Draw(dg, new SizeF(dw, dh));
+            Color c = db.GetPixel(60, 26);
+            RunTests.Assert(Math.Abs(c.R - 0x6d) < 5 && Math.Abs(c.G - 0x6e) < 5 && Math.Abs(c.B - 0x71) < 5,
+                "Decimal SVG coordinates render fill (got " + c + ")");
+        }
+        Console.WriteLine("  OK decimal SVG coordinates render fill");
         return 0;
     }
 }

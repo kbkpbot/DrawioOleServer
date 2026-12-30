@@ -15,7 +15,9 @@ $checks = @(
   @{ P = "CLSID\$clsid\DefaultIcon"; N = '(default)'; V = "$exe,0" },
   @{ P = "CLSID\$clsid\Verb\0"; N = '(default)'; V = '&Edit' },
   @{ P = "CLSID\$clsid\Verb\1"; N = '(default)'; V = '&Open' },
-  @{ P = "DrawioOle.Document\CLSID"; N = '(default)'; V = $clsid }
+  @{ P = "DrawioOle.Document\CLSID"; N = '(default)'; V = $clsid },
+  @{ P = ".drawio"; N = 'PersistentHandler'; V = '{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}' },
+  @{ P = "CLSID\{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}\PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}"; N = '(default)'; V = $clsid }
 )
 $failed = 0
 foreach ($c in $checks) {

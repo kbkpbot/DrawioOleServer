@@ -16,6 +16,9 @@ Run-Step 'scripts\verify-registry.ps1'
 Run-Step 'scripts\test-clipboard.ps1'
 Run-Step 'scripts\test-ppt.ps1'
 Run-Step 'scripts\test-ppt-edit.ps1'
+if (Get-ChildItem (Join-Path $root '*.drawio') -ErrorAction SilentlyContinue) {
+  Run-Step 'scripts\test-real-file.ps1'
+}
 
 Write-Host '=== no-server view ==='
 & (Join-Path $root 'scripts\register.ps1') -Unregister

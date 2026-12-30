@@ -32,8 +32,36 @@ namespace DrawioOleServer
         readonly JavaScriptSerializer m_json = new JavaScriptSerializer();
         string m_xml;
         string m_svg;
+        string m_lastSvg;
+        byte[] m_lastPng;
+        bool m_testPngOnly;
+        readonly System.Threading.ManualResetEventSlim m_svgReady = new System.Threading.ManualResetEventSlim(false);
+        readonly System.Threading.ManualResetEventSlim m_pngReady = new System.Threading.ManualResetEventSlim(false);
+        readonly System.Threading.ManualResetEventSlim m_loaded = new System.Threading.ManualResetEventSlim(false);
+
+        static bool WaitPumped(System.Threading.ManualResetEventSlim ev, int timeoutMs)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Native.MSG msg;
+            while (!ev.IsSet && sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (Native.PeekMessage(out msg, IntPtr.Zero, 0, 0, 1))
+                {
+                    Native.TranslateMessage(ref msg);
+                    Native.DispatchMessage(ref msg);
+                }
+                else System.Threading.Thread.Sleep(5);
+            }
+            return ev.IsSet;
+        }
+
+        internal void WaitForLoad(int timeoutMs)
+        {
+            if (!WaitPumped(m_loaded, timeoutMs)) throw new TimeoutException("Editor load timed out");
+        }
         bool m_pendingClose;
         bool m_requestedSaveOnExit;
+        bool m_testExportOnly;
 
         public EmbedBridge(CoreWebView2 webview, DrawioOleObject owner, Action close)
         {
@@ -60,6 +88,24 @@ namespace DrawioOleServer
             Send(new { action = "load", xml = m_xml, autosave = 0, title = "diagram.drawio" });
         }
 
+        internal string ExportSvg(int timeoutMs)
+        {
+            m_svgReady.Reset();
+            m_testExportOnly = true;
+            Send(new { action = "export", format = "svg", spinKey = "saving" });
+            if (!WaitPumped(m_svgReady, timeoutMs)) throw new TimeoutException("SVG export timed out");
+            return m_lastSvg;
+        }
+
+        internal byte[] ExportPng(int timeoutMs)
+        {
+            m_pngReady.Reset();
+            m_testPngOnly = true;
+            Send(new { action = "export", format = "png", scale = 2 });
+            if (!WaitPumped(m_pngReady, timeoutMs)) throw new TimeoutException("PNG export timed out");
+            return m_lastPng;
+        }
+
         void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             try
@@ -72,6 +118,7 @@ namespace DrawioOleServer
                 if (!dict.TryGetValue("event", out evObj)) return;
                 string ev = evObj as string;
                 if (ev == "init") RequestInitialLoad(m_owner.DiagramXml ?? OleStorage.DefaultDiagramXml);
+                else if (ev == "load") m_loaded.Set();
                 else if (ev == "save")
                 {
                     object xmlObj;
@@ -89,11 +136,24 @@ namespace DrawioOleServer
                         bool b64 = data.Contains(";base64");
                         string txt = data.Substring(data.IndexOf(',') + 1);
                         m_svg = b64 ? System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(txt)) : Uri.UnescapeDataString(txt);
-                        Send(new { action = "export", format = "png", scale = 2 });
+                        if (fmt == "svg" && m_testExportOnly)
+                        {
+                            m_testExportOnly = false;
+                            m_lastSvg = m_svg;
+                            m_svgReady.Set();
+                        }
+                        else Send(new { action = "export", format = "png", scale = 2 });
                     }
                     else if (fmt == "png" && data != null && data.StartsWith("data:image/png;base64,"))
                     {
                         byte[] png = Convert.FromBase64String(data.Substring("data:image/png;base64,".Length));
+                        if (m_testPngOnly)
+                        {
+                            m_testPngOnly = false;
+                            m_lastPng = png;
+                            m_pngReady.Set();
+                            return;
+                        }
                         m_owner.ApplyEditorResult(m_xml, m_svg, png);
                         Program.LogWrite("EDITOR SAVED: xml=" + (m_xml == null ? 0 : m_xml.Length) + " svg=" + (m_svg == null ? 0 : m_svg.Length) + " png=" + png.Length);
                         bool close = m_pendingClose || m_requestedSaveOnExit;

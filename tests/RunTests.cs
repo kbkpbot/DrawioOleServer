@@ -11,7 +11,7 @@ static class RunTests
         var map = new System.Collections.Generic.Dictionary<string, string> {
             { "com", "ComContract" }, { "storage", "StorageTests" },
             { "preview", "PreviewTests" }, { "editor", "EditorTests" }, { "file", "PersistFileTests" },
-            { "reopen", "ReopenTests" }
+            { "reopen", "ReopenTests" }, { "realfile", "RealFileTests" }
         };
         string[] names = suite == "all"
             ? new[] { "ComContract", "StorageTests", "PreviewTests", "EditorTests", "PersistFileTests", "ReopenTests" }
@@ -24,7 +24,10 @@ static class RunTests
             Console.WriteLine("--- " + name + " ---");
             var m = t.GetMethod("Run", BindingFlags.Public | BindingFlags.Static);
             if (m == null) { Console.WriteLine("FAIL " + name + " (no Run method)"); failed++; continue; }
-            int rc = (int)m.Invoke(null, null);
+            object[] param = m.GetParameters().Length == 1
+                ? new object[] { args.Length > 1 ? args[1] : null }
+                : null;
+            int rc = (int)m.Invoke(null, param);
             Console.WriteLine((rc == 0 ? "PASS " : "FAIL ") + name);
             failed += rc;
         }

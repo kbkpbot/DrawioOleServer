@@ -28,6 +28,15 @@ namespace DrawioOleServer
 
         public static bool IsOpen(DrawioOleObject owner) { lock (s_windows) return s_windows.ContainsKey(owner); }
 
+        internal static EmbedBridge GetBridge(DrawioOleObject owner)
+        {
+            lock (s_windows)
+            {
+                EditorWindow w;
+                return s_windows.TryGetValue(owner, out w) ? w.m_bridge : null;
+            }
+        }
+
         EditorWindow(DrawioOleObject owner) { m_owner = owner; }
 
         public static void Open(DrawioOleObject owner)

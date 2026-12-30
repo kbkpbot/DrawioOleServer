@@ -18,6 +18,17 @@
 | PowerPoint 双击与保存回流 | `Activate` 弹出独立编辑器，编辑后 `OnViewChange` + `SaveObject` 触发刷新；保存的 `edited.pptx` 中 `image1.emf` 更新为 5048 字节，目视确认 "Edited in OLE test" |
 | 无服务器查看 | 反注册后仍能打开 `edited.pptx`，嵌入 OLE 形状与 `media/image1.emf` 均存在，显示正常 |
 
+## 真实文件测试（`p15_01_ABS刹车系统.drawio`）
+
+2026-12-30 使用用户提供的 36 个单元格 ABS 刹车系统图测试：
+
+| 项目 | 结果 |
+| --- | --- |
+| 由文件插入 | 注册 `.drawio` 的 OLE `PersistentHandler` 后，PowerPoint「由文件创建」识别为 `DrawioOle.Document` 并调用 `IPersistFile.Load`；`out/realfile-preview.png` 显示完整图形（矩形、胶囊、中文标签、连接管线） |
+| 编辑器加载 | 双击后 draw.io 编辑器加载原 XML，产出 14808 字符 SVG 与 65259 字节 PNG；与 `out/realfile-drawio.png` 目视一致 |
+| 矢量 EMF 与放大 | draw.io SVG 经 SVG.NET 转为矢量 EMF（`out/realfile-vector.emf`）；1×（`realfile-vector-1x.png`）与 4×（`realfile-vector-4x.png`）放大边缘、圆角、中文均锐利不失真，对比 4× 光栅（`realfile-raster-4x.png`）无像素化 |
+| 关键修复 | 发现并补齐 SVG.NET 缺失的 `System.Numerics.Vectors 4.1.4.0`：此前 `SvgUnitConverter.Parse` 因缺少该依赖静默失败，把带小数坐标的 `<rect>` 解析为 0 导致填充色块丢失；已加入 `PreviewSelfCheck` 启动自检与 `PreviewTests` 回归用例 |
+
 ## 已知限制与待人工确认
 
 1. **Word UI 路径未在本机自动化验证**：本机 Word 的 `InlineShapes.AddOLEObject` 自动化连内置 `Excel.Sheet.12` 都会挂起，属 Word 自动化/环境阻塞，不是本服务器缺陷。需在 Word 中手动「插入 → 对象 → Draw.io Diagram」验证双击弹窗、内联对象缩放与保存回流。
