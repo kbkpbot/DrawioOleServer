@@ -46,7 +46,7 @@
 │  ┌─────────▼───────────────────────┴───────────────────────┴──────────┐  │
 │  │ STA 主线程：消息循环 + 独立顶层编辑器窗口 + WebView2                   │  │
 │  │   shim (模拟 parent/opener) ↔ draw.io embed=1&proto=json            │  │
-│  │   本地回环 HTTP 服务（内置，服务解包的 draw.io webapp）                 │  │
+│  │   WebView2 虚拟主机名映射（文件夹直连，无 HTTP 服务/无端口）              │  │
 │  └────────────────────────────────────────────────────────────────────┘  │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
@@ -60,7 +60,7 @@
 | `OleServer.OleObject` | 实现 `IOleObject`、`IDataObject`、`IViewObject2`、`IPersistStorage`、`IPersistFile`、`IEnumFORMATETC`、`IEnumOLEVERB` 及就地接口的最小桩 | 窗口绘制、XML 协议细节 |
 | `OleServer.Storage` | OLE 复合文档 `IStorage` 流读写、XML 压缩/解压、版本头 | Office 交互 |
 | `OleServer.Preview` | SVG/PNG → EMF/WMF 转换、HIMETRIC 尺寸换算、STGMEDIUM 构造 | 编辑器生命周期 |
-| `OleServer.Editor` | 独立顶层窗口、WebView2 生命周期、embed 协议桥接、本地 HTTP 服务 | OLE 存储细节 |
+| `OleServer.Editor` | 独立顶层窗口、WebView2 生命周期、embed 协议桥接、虚拟主机名映射 | OLE 存储细节 |
 
 ## 3. COM 接口与对象模型
 
@@ -118,7 +118,7 @@
    - 关闭时先 `controller.Close()` 再 `DestroyWindow`。
    - 进程退出条件：维护全局活跃 `DrawioOleObject` 计数与 `IClassFactory::LockServer` 锁计数；当两者均为 0 且无编辑窗口打开时，调用 `CoRevokeClassObject` 并 `PostQuitMessage`，避免留下孤儿服务器进程。
 4. **WebView2 依赖**：随安装附带 `WebView2Loader.dll`（匹配 Office 位数）与 `Microsoft.Web.WebView2.Core.dll`；运行时使用系统已安装的 WebView2 Evergreen Runtime，缺失时给出明确错误提示。
-5. **本地 HTTP 服务**：进程内启动仅监听 `127.0.0.1` 的随机端口轻量 HTTP 服务，服务解包的 draw.io webapp 目录（不用 `file://`，避免 "Error loading page"）。URL：`http://127.0.0.1:<port>/index.html?embed=1&proto=json&spin=1&ui=atlas&saveAndExit=1`。
+5. **无需 HTTP 服务**：通过 WebView2 的 `CoreWebView2.SetVirtualHostNameToFolderMapping("drawio.ole.local", <webapp 目录>, CoreWebView2HostResourceAccessKind.Allow)` 将虚拟主机名直接映射到解包的 draw.io webapp 文件夹，导航到 `http://drawio.ole.local/index.html?embed=1&proto=json&spin=1&ui=atlas&saveAndExit=1`。这样既有标准 HTTP 源语义（避免 `file://` 下的 "Error loading page"），又不开启任何 TCP 监听端口、不引入防火墙或端口冲突问题；该方案已在第二轮验证中实测跑通完整协议与导出。若未来需要动态生成响应，可改用 WebView2 的 `WebResourceRequested` 在进程内拦截供文件，同样不需要 HTTP 服务。
 
 ## 5. 数据模型与持久化
 
@@ -200,7 +200,7 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 - 安装目录包含：`DrawioOleServer.exe`、解包的 `webapp/`（约 72 MB，来自 draw.io Desktop v24.2.5 Apache-2.0）、`WebView2Loader.dll`、`Microsoft.Web.WebView2.Core.dll`、`LICENSE`（Apache-2.0）与 `NOTICE` 署名。
 - 注册：安装器写 `HKLM\Software\Classes`；若以普通用户运行，可回退到 `HKCU\Software\Classes`（COM 同样识别）。卸载时按 CLSID 与 ProgID 精确清理。
 - 位数：默认 x64；若目标环境存在 32 位 Office，另编译 x86 版本并按 Office 位数安装（进程外 COM 跨位数可通信，但本地服务器与加载的 WebView2Loader 位数需一致）。
-- 本地 HTTP 服务仅绑定 `127.0.0.1` 随机端口，仅服务安装目录内静态文件，拒绝路径穿越；编辑器 URL 由本地构造，不接受外部输入。
+- 虚拟主机名映射只暴露安装目录内的 `webapp` 静态文件，无网络监听端口；编辑器 URL 由本地构造，不接受外部输入。
 - 编辑器不向任何外部域名发起请求（`PreConfig.js` 中 `EXPORT_URL`、`PLANT_URL`、`DRAWIO_BASE_URL` 保持为本地/null，`sync=manual`）；`embed=1` 模式本身隐藏云存储入口与首次存储选择框，如需定制主题或按钮可见性，再通过 `configure=1` 与 `{action:'configure', config}` 注入配置。
 
 ## 9. 错误处理与边界
