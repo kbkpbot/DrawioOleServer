@@ -11,7 +11,9 @@
 | COM 契约 | 7 个 OLE 接口查询、`OleCreate`、`CF_ENHMETAFILE`（4412 字节真矢量 EMF）全部通过 |
 | 存储与预览 | `DiagramData` 序列化往返；SVG.NET 预处理 `<foreignObject>` 后输出 4412 字节矢量 EMF，`preview-check.png` 目视确认圆角矩形与文字；PNG 回退 6120 字节 |
 | STA/编辑器 | `RunOnSta` STA 线程直接执行无自锁；独立窗口经 `SetVirtualHostNameToFolderMapping` 加载本地 webapp，embed 协议 `init → load → export(svg) → export(png)` 完整跑通 |
-| 剪贴板与文件 | `FileDiagramReader` 读 `.drawio`；`IPersistFile.Load`；`CF_EMBEDDEDOBJECT` 返回有效 CFB 复合流；`CF_OBJECTDESCRIPTOR`；`OleSetClipboard`/`OleGetClipboard` 往返通过 |
+| 剪贴板与文件 | `FileDiagramReader` 读 `.drawio` 与 `xmlpng`（`zTXt`/`tEXt` `mxGraphModel`/`mxfile`）；`IPersistFile.Load` 渲染文件自身内容；`CF_EMBEDDEDOBJECT` 返回有效 CFB 复合流；`CF_OBJECTDESCRIPTOR`；`OleSetClipboard`/`OleGetClipboard` 往返通过 |
+| 重开与只读存储 | 自定义 XML 模拟编辑后保存至 OLE 流，从只读 `IStorage` 重开后 XML 与 6504 字节真矢量 EMF、WMF 均保留；根存储 CLSID 已写入；`OLEIVERB_SHOW` 不弹编辑窗 |
+| 安装 | `scripts/install.ps1` 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`，随附完整 Apache-2.0 / MS-PL 许可文本，注册校验通过；卸载清理通过 |
 | PowerPoint 插入 | `AddOLEObject` 生成 `ppt/embeddings/oleObject1.bin` 与 `ppt/media/image1.emf`（4412 字节，与矢量 EMF 一致） |
 | PowerPoint 双击与保存回流 | `Activate` 弹出独立编辑器，编辑后 `OnViewChange` + `SaveObject` 触发刷新；保存的 `edited.pptx` 中 `image1.emf` 更新为 5048 字节，目视确认 "Edited in OLE test" |
 | 无服务器查看 | 反注册后仍能打开 `edited.pptx`，嵌入 OLE 形状与 `media/image1.emf` 均存在，显示正常 |
