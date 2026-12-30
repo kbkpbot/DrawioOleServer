@@ -7,13 +7,14 @@ namespace DrawioOleServer
 {
     static class Program
     {
+        public delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
         public static Guid CLSID = new Guid("9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13");
         const string STA_PUMP_CLASS = "DrawioOleStaPump";
         static IntPtr s_staPumpHwnd = IntPtr.Zero;
         static int s_staThreadId = -1;
         static int s_activeObjects = 0;
         static int s_lockCount = 0;
-        static DrawioOleObject.WndProcDelegate s_staPumpProc;
+        static WndProcDelegate s_staPumpProc;
 
         public static void LogWrite(string text) { Log.Write(text); }
 

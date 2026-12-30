@@ -35,6 +35,14 @@ namespace DrawioOleServer
             "vertex=\"1\" parent=\"1\"><mxGeometry x=\"120\" y=\"100\" width=\"180\" height=\"60\" as=\"geometry\"/>" +
             "</mxCell></root></mxGraphModel></diagram></mxfile>";
 
+        public static string DefaultDiagramSvg =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" " +
+            "version=\"1.1\" width=\"181px\" height=\"61px\" viewBox=\"-0.5 -0.5 181 61\">" +
+            "<g><rect x=\"0\" y=\"0\" width=\"180\" height=\"60\" rx=\"9\" ry=\"9\" " +
+            "fill=\"#dae8fc\" stroke=\"#6c8ebf\"/>" +
+            "<text x=\"90\" y=\"34\" fill=\"#000000\" font-family=\"Helvetica\" " +
+            "font-size=\"12px\" text-anchor=\"middle\">Hello draw.io OLE</text></g></svg>";
+
         public static byte[] Serialize(string diagramXml, byte[] previewPng, byte[] previewEmf, Native.SIZE extentHimetric)
         {
             byte[] xmlBytes = string.IsNullOrEmpty(diagramXml) ? new byte[0] : Encoding.UTF8.GetBytes(diagramXml);
