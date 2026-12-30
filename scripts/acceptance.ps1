@@ -16,7 +16,10 @@ Run-Step 'scripts\verify-registry.ps1'
 Run-Step 'scripts\test-clipboard.ps1'
 Run-Step 'scripts\test-ppt.ps1'
 Run-Step 'scripts\test-ppt-edit.ps1'
-if (Get-ChildItem (Join-Path $root '*.drawio') -ErrorAction SilentlyContinue) {
+$sample = Get-ChildItem (Join-Path $root '*.drawio') -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($sample) {
+  & (Join-Path $root 'out\DrawioOleServer.Tests.exe') realfile $sample.FullName
+  if ($LASTEXITCODE -ne 0) { throw 'FAIL real-file unit test' }
   Run-Step 'scripts\test-real-file.ps1'
   Run-Step 'scripts\test-wps.ps1'
   Run-Step 'scripts\test-close-editor.ps1'

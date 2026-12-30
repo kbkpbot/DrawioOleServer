@@ -3,6 +3,8 @@ using System.Reflection;
 
 static class RunTests
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern void ExitProcess(uint uExitCode);
     [STAThread]
     static int Main(string[] args)
     {
@@ -31,7 +33,10 @@ static class RunTests
             Console.WriteLine((rc == 0 ? "PASS " : "FAIL ") + name);
             failed += rc;
         }
+        DrawioOleServer.PreviewRenderer.Shutdown();
+        DrawioOleServer.EditorWindow.Shutdown();
         Console.WriteLine(failed == 0 ? "ALL PASS" : ("FAILED " + failed));
+        ExitProcess((uint)failed);
         return failed;
     }
 

@@ -167,8 +167,11 @@ namespace DrawioOleServer
                 Native.DispatchMessage(ref msg);
             }
             Native.CoRevokeClassObject(reg);
+            PreviewRenderer.Shutdown();
+            EditorWindow.Shutdown();
             Native.CoUninitialize();
             Log.Write("=== EXE EXIT ===");
+            Native.ExitProcess(0);
             return 0;
         }
     }

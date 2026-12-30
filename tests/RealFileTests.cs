@@ -29,6 +29,10 @@ static class RealFileTests
         }
         RunTests.Assert(bridge != null, "Editor window/bridge created");
         bridge.WaitForLoad(30000);
+        string hiddenSvg = PreviewRenderer.RenderSvg(File.ReadAllText(path), 15000);
+        RunTests.Assert(!string.IsNullOrEmpty(hiddenSvg) && hiddenSvg.Contains("<svg"), "Hidden draw.io renderer produced SVG");
+        Console.WriteLine("  OK hidden renderer SVG " + hiddenSvg.Length + " chars");
+
         string svg = bridge.ExportSvg(30000);
         RunTests.Assert(!string.IsNullOrEmpty(svg) && svg.Length > 5000, "draw.io SVG export length=" + (svg == null ? 0 : svg.Length));
         File.WriteAllText(Path.Combine(outDir, "realfile-drawio.svg"), svg, System.Text.Encoding.UTF8);

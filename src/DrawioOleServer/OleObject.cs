@@ -52,6 +52,8 @@ namespace DrawioOleServer
         {
             if (png != null) m_data.PreviewPng = png;
             string sourceSvg = svg;
+            if (string.IsNullOrWhiteSpace(sourceSvg) && !string.IsNullOrWhiteSpace(m_data.Xml))
+                sourceSvg = PreviewRenderer.RenderSvg(m_data.Xml, 15000);
             if (string.IsNullOrWhiteSpace(sourceSvg) && !string.IsNullOrWhiteSpace(xmlFallback))
                 sourceSvg = SvgNetPreviewConverter.XmlToSvg(xmlFallback);
             if (string.IsNullOrWhiteSpace(sourceSvg)) sourceSvg = OleStorage.DefaultDiagramSvg;

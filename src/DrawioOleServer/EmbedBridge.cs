@@ -28,6 +28,7 @@ namespace DrawioOleServer
 
         readonly CoreWebView2 m_webview;
         readonly DrawioOleObject m_owner;
+        string m_initialXml;
         readonly Action m_close;
         readonly JavaScriptSerializer m_json = new JavaScriptSerializer();
         string m_xml;
@@ -82,8 +83,11 @@ namespace DrawioOleServer
             });
         }
 
+        public void SetInitialXml(string xml) { m_initialXml = xml; }
+
         public void RequestInitialLoad(string xml)
         {
+            m_loaded.Reset();
             m_xml = xml;
             Send(new { action = "load", xml = m_xml, autosave = 0, title = "diagram.drawio" });
         }
@@ -117,7 +121,7 @@ namespace DrawioOleServer
                 object evObj;
                 if (!dict.TryGetValue("event", out evObj)) return;
                 string ev = evObj as string;
-                if (ev == "init") RequestInitialLoad(m_owner.DiagramXml ?? OleStorage.DefaultDiagramXml);
+                if (ev == "init") RequestInitialLoad(m_initialXml ?? (m_owner != null ? m_owner.DiagramXml : OleStorage.DefaultDiagramXml));
                 else if (ev == "load") m_loaded.Set();
                 else if (ev == "save")
                 {
@@ -154,7 +158,7 @@ namespace DrawioOleServer
                             m_pngReady.Set();
                             return;
                         }
-                        m_owner.ApplyEditorResult(m_xml, m_svg, png);
+                        if (m_owner != null) m_owner.ApplyEditorResult(m_xml, m_svg, png);
                         Program.LogWrite("EDITOR SAVED: xml=" + (m_xml == null ? 0 : m_xml.Length) + " svg=" + (m_svg == null ? 0 : m_svg.Length) + " png=" + png.Length);
                         bool close = m_pendingClose || m_requestedSaveOnExit;
                         m_pendingClose = false; m_requestedSaveOnExit = false;

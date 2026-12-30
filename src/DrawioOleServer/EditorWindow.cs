@@ -27,6 +27,31 @@ namespace DrawioOleServer
 
         public static int ActiveWindowCount { get { lock (s_windows) return s_windows.Count; } }
 
+        internal static void Shutdown()
+        {
+            lock (s_windows)
+            {
+                foreach (var w in s_windows.Values) w.DisposeWindow();
+                s_windows.Clear();
+            }
+            // Leave shared environment to OS process cleanup (see PreviewRenderer.Shutdown).
+            s_env = null;
+        }
+
+        internal static CoreWebView2Environment SharedEnvironment
+        {
+            get
+            {
+                if (s_env == null)
+                {
+                    string userData = Path.Combine(Path.GetTempPath(), "drawio-ole-server-wv2");
+                    Directory.CreateDirectory(userData);
+                    s_env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, null));
+                }
+                return s_env;
+            }
+        }
+
         public static bool IsOpen(DrawioOleObject owner) { lock (s_windows) return s_windows.ContainsKey(owner); }
 
         internal static EmbedBridge GetBridge(DrawioOleObject owner)
@@ -126,13 +151,7 @@ namespace DrawioOleServer
         {
             try
             {
-                if (s_env == null)
-                {
-                    string userData = Path.Combine(Path.GetTempPath(), "drawio-ole-server-wv2");
-                    Directory.CreateDirectory(userData);
-                    s_env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, null));
-                }
-                m_controller = Program.WaitPumped(s_env.CreateCoreWebView2ControllerAsync(m_hwnd));
+                m_controller = Program.WaitPumped(SharedEnvironment.CreateCoreWebView2ControllerAsync(m_hwnd));
             m_controller.Bounds = new Rectangle(0, 0, w, h);
             m_controller.IsVisible = true;
             CoreWebView2 webview = m_controller.CoreWebView2;
