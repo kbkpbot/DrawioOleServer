@@ -6,6 +6,7 @@ static class RunTests
     [STAThread]
     static int Main(string[] args)
     {
+        DrawioOleServer.Native.OleInitialize(IntPtr.Zero);
         string suite = args.Length > 0 ? args[0] : "all";
         var map = new System.Collections.Generic.Dictionary<string, string> {
             { "com", "ComContract" }, { "storage", "StorageTests" },

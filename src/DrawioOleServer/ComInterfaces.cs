@@ -112,14 +112,15 @@ namespace DrawioOleServer
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void CoCreateInstance(ref Guid rclsid, IntPtr pUnkOuter, uint dwClsContext, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void CoGetClassObject(ref Guid rclsid, uint dwClsContext, IntPtr pServerInfo, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
         [DllImport("ole32.dll")] public static extern int CoInitializeEx(IntPtr pvReserved, uint dwCoInit);
+        [DllImport("ole32.dll")] public static extern int OleInitialize(IntPtr pvReserved);
         [DllImport("ole32.dll")] public static extern void CoUninitialize();
         [DllImport("ole32.dll")] public static extern int CoRegisterClassObject(ref Guid rclsid, [MarshalAs(UnmanagedType.IUnknown)] object pUnk, uint dwClsContext, uint flags, out uint lpdwRegister);
         [DllImport("ole32.dll")] public static extern int CoRevokeClassObject(uint dwRegister);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void StgCreateDocfile([MarshalAs(UnmanagedType.LPWStr)] string pwcsName, uint grfMode, uint reserved, [MarshalAs(UnmanagedType.Interface)] out IStorage ppstgOpen);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void WriteClassStg(IStorage pstg, ref Guid rclsid);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void OleCreate(ref Guid rclsid, ref Guid riid, uint renderOpt, IntPtr pFormatEtc, IntPtr pClientSite, IStorage pStg, [MarshalAs(UnmanagedType.IUnknown)] out object ppvObj);
-        [DllImport("ole32.dll", PreserveSig = false)] public static extern void OleSave([MarshalAs(UnmanagedType.IUnknown)] object pPersist, IStorage pStg, int fSameAsLoad);
-        [DllImport("ole32.dll")] public static extern uint RegisterClipboardFormat([MarshalAs(UnmanagedType.LPWStr)] string lpszFormat);
+        [DllImport("ole32.dll", PreserveSig = false)] public static extern void OleSave([MarshalAs(UnmanagedType.Interface)] IPersistStorage pPersist, IStorage pStg, int fSameAsLoad);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterClipboardFormat(string lpszFormat);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void OleSetClipboard([MarshalAs(UnmanagedType.Interface)] IDataObject pDataObj);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void OleGetClipboard([MarshalAs(UnmanagedType.Interface)] out IDataObject ppDataObj);
 
