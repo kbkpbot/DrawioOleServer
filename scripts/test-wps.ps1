@@ -26,5 +26,5 @@ $sr = New-Object System.IO.StreamReader($entry.Open())
 $s = $sr.ReadToEnd(); $sr.Close()
 $z.Dispose()
 if (-not $emf) { throw 'No EMF preview in WPS pptx' }
-if ([Text.Encoding]::UTF8.GetString($s) -match 'showAsIcon="1"') { throw 'WPS inserted as icon' }
+if ($s -match 'showAsIcon="1"') { throw 'WPS inserted as icon' }
 Write-Host "OK WPS ProgID=DrawioOle.Document, preview=$($emf.FullName) $($emf.Length) bytes"
