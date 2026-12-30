@@ -7,7 +7,8 @@ $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFram
 $csc = 'C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\Roslyn\csc.exe'
 $common = @('/nologo', '/nostdlib+', '/platform:x64',
   "/r:$ref\mscorlib.dll", "/r:$ref\System.dll", "/r:$ref\System.Core.dll",
-  "/r:$ref\System.Drawing.dll", "/r:$ref\System.Web.Extensions.dll", "/r:$ref\System.Xml.Linq.dll")
+  "/r:$ref\System.Drawing.dll", "/r:$ref\System.Web.Extensions.dll", "/r:$ref\System.Xml.Linq.dll",
+  "/r:$ref\System.Windows.Forms.dll")
 if ($Target -in @('Server', 'All')) {
   & $csc @common /target:winexe "/out:$out\DrawioOleServer.exe" `
     "/r:$root\vendor\Microsoft.Web.WebView2.Core.dll" "/r:$root\vendor\Svg.dll" `

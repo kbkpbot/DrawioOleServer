@@ -1,0 +1,24 @@
+# 验收记录
+
+## 自动化验收（`scripts/acceptance.ps1`）
+
+2026-12-30 在本机（Windows / Office 16 / WebView2 159 / .NET Framework 4.8）执行，结果 `ACCEPTANCE PASS`：
+
+| 项目 | 结果 |
+| --- | --- |
+| 依赖准备与构建 | 解包 draw.io webapp v24.2.5；6 个 vendor DLL 版本匹配（`System.Memory 4.0.1.2`、`Unsafe 4.0.4.1`）；`DrawioOleServer.exe` 编译为 x64 winexe |
+| 注册校验 | 11 项注册表键值全部通过，含 `InprocHandler32=ole32.dll`、`MiscStatus\1=131089`、`Verb\0/\1` |
+| COM 契约 | 7 个 OLE 接口查询、`OleCreate`、`CF_ENHMETAFILE`（4412 字节真矢量 EMF）全部通过 |
+| 存储与预览 | `DiagramData` 序列化往返；SVG.NET 预处理 `<foreignObject>` 后输出 4412 字节矢量 EMF，`preview-check.png` 目视确认圆角矩形与文字；PNG 回退 6120 字节 |
+| STA/编辑器 | `RunOnSta` STA 线程直接执行无自锁；独立窗口经 `SetVirtualHostNameToFolderMapping` 加载本地 webapp，embed 协议 `init → load → export(svg) → export(png)` 完整跑通 |
+| 剪贴板与文件 | `FileDiagramReader` 读 `.drawio`；`IPersistFile.Load`；`CF_EMBEDDEDOBJECT` 返回有效 CFB 复合流；`CF_OBJECTDESCRIPTOR`；`OleSetClipboard`/`OleGetClipboard` 往返通过 |
+| PowerPoint 插入 | `AddOLEObject` 生成 `ppt/embeddings/oleObject1.bin` 与 `ppt/media/image1.emf`（4412 字节，与矢量 EMF 一致） |
+| PowerPoint 双击与保存回流 | `Activate` 弹出独立编辑器，编辑后 `OnViewChange` + `SaveObject` 触发刷新；保存的 `edited.pptx` 中 `image1.emf` 更新为 5048 字节，目视确认 "Edited in OLE test" |
+| 无服务器查看 | 反注册后仍能打开 `edited.pptx`，嵌入 OLE 形状与 `media/image1.emf` 均存在，显示正常 |
+
+## 已知限制与待人工确认
+
+1. **Word UI 路径未在本机自动化验证**：本机 Word 的 `InlineShapes.AddOLEObject` 自动化连内置 `Excel.Sheet.12` 都会挂起，属 Word 自动化/环境阻塞，不是本服务器缺陷。需在 Word 中手动「插入 → 对象 → Draw.io Diagram」验证双击弹窗、内联对象缩放与保存回流。
+2. **预览格式**：`CF_ENHMETAFILE` 提供真矢量 EMF；`CF_METAFILEPICT` 由 `EnumEnhMetaFile` + `PlayEnhMetaFileRecord` 将 EMF 的 GDI 记录重放为经典 WMF，供 PowerPoint 保存时刷新缓存图（约 550 字节）。EMF+ 专有注释记录不会进入 WMF，极复杂的渐变/阴影在旧版 WMF 消费者中可能简化。
+3. **SVG.NET 特性覆盖**：draw.io 的 `<foreignObject>` 在预处理中移除并改用 `<switch>` 内的原生 `<text>` 回退，复杂富文本（混排、HTML 标签）样式会简化；解析失败时回退 PNG-in-EMF，保证不阻断保存。
+4. **无外部软件依赖**：SVG.NET（MS-PL）、ExCSS、System.Memory、Unsafe、WebView2 Core/Loader 均随安装包附带，用户无需安装 Inkscape / Java / LibreOffice。

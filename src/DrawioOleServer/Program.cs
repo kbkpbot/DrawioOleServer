@@ -122,6 +122,27 @@ namespace DrawioOleServer
         static int Main(string[] args)
         {
             Log.Write("=== EXE START pid=" + Process.GetCurrentProcess().Id + " args=" + string.Join(" ", args) + " ===");
+            try
+            {
+                PreviewSelfCheck.VerifyDependencies();
+                string webappIndex = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "webapp", "index.html");
+                if (!System.IO.File.Exists(webappIndex))
+                    throw new InvalidOperationException("Missing webapp/index.html: " + webappIndex);
+            }
+            catch (Exception ex)
+            {
+                Log.Write("Startup self-check failed: " + ex);
+                System.Windows.Forms.MessageBox.Show(ex.Message, "Draw.io OLE Server",
+                    System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
+                return 1;
+            }
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                    @"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"))
+                    if (k == null) Log.Write("WARNING: WebView2 Evergreen Runtime not detected");
+            }
+            catch { }
             int hr = Native.CoInitializeEx(IntPtr.Zero, Native.COINIT_APARTMENTTHREADED);
             if (hr < 0) return hr;
             s_staThreadId = Thread.CurrentThread.ManagedThreadId;

@@ -1,0 +1,23 @@
+draw.io OLE Server — Third-Party Notices
+
+1. draw.io webapp (bundled in webapp/)
+   Copyright (c) JGraph Ltd / draw.io AG and contributors.
+   Licensed under the Apache License, Version 2.0.
+   Source: https://github.com/jgraph/drawio (desktop package v24.2.5).
+   Icon sets, stencil libraries, and templates are provided under the terms
+   described in webapp/img/LICENSE and webapp/templates/LICENSE.
+
+2. SVG.NET (Svg.dll)
+   Copyright (c) Microsoft, vvvv Group, and SVG.NET Contributors.
+   Licensed under the Microsoft Public License (MS-PL).
+   Source: https://github.com/svg-net/SVG (v3.4.8).
+
+3. ExCSS (ExCSS.dll)
+   Licensed under the MIT License. Source: https://github.com/TylerBrinks/ExCSS.
+
+4. System.Memory and System.Runtime.CompilerServices.Unsafe
+   Copyright (c) .NET Foundation and Contributors.
+   Licensed under the MIT License.
+
+5. Microsoft.Web.WebView2.Core.dll / WebView2Loader.dll
+   Copyright (c) Microsoft Corporation. Used with the WebView2 Evergreen Runtime.

@@ -112,6 +112,7 @@ namespace DrawioOleServer
                 }
                 else if (ev == "load")
                 {
+                    Program.LogWrite("load event, test-autosave=" + Environment.GetEnvironmentVariable("DRAWIO_OLE_TEST_AUTOSAVE"));
                     if (Environment.GetEnvironmentVariable("DRAWIO_OLE_TEST_AUTOSAVE") == "1")
                     {
                         m_xml = (m_xml ?? "").Replace("Hello draw.io OLE", "Edited in OLE test");
