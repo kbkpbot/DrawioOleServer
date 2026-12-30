@@ -14,6 +14,7 @@
 | 剪贴板与文件 | `FileDiagramReader` 读 `.drawio` 与 `xmlpng`（`zTXt`/`tEXt` `mxGraphModel`/`mxfile`）；`IPersistFile.Load` 渲染文件自身内容；`CF_EMBEDDEDOBJECT` 返回有效 CFB 复合流；`CF_OBJECTDESCRIPTOR`；`OleSetClipboard`/`OleGetClipboard` 往返通过 |
 | 重开与只读存储 | 自定义 XML 模拟编辑后保存至 OLE 流，从只读 `IStorage` 重开后 XML 与 6504 字节真矢量 EMF、WMF 均保留；根存储 CLSID 已写入；`OLEIVERB_SHOW` 不弹编辑窗 |
 | 安装 | `scripts/install.ps1` 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`，随附完整 Apache-2.0 / MS-PL 许可文本，注册校验通过；卸载清理通过 |
+| WPS 演示插入 | 注册 `.drawio` PersistentHandler 后，WPS `KWPP.Application` 直接插入 `.drawio` 得到 `progId=DrawioOle.Document`、`showAsIcon=0`、73828 字节矢量 EMF 预览；深色块文字自动转白，见 `out/wps-test.png` |
 | PowerPoint 插入 | `AddOLEObject` 生成 `ppt/embeddings/oleObject1.bin` 与 `ppt/media/image1.emf`（4412 字节，与矢量 EMF 一致） |
 | PowerPoint 双击与保存回流 | `Activate` 弹出独立编辑器，编辑后 `OnViewChange` + `SaveObject` 触发刷新；保存的 `edited.pptx` 中 `image1.emf` 更新为 5048 字节，目视确认 "Edited in OLE test" |
 | 无服务器查看 | 反注册后仍能打开 `edited.pptx`，嵌入 OLE 形状与 `media/image1.emf` 均存在，显示正常 |

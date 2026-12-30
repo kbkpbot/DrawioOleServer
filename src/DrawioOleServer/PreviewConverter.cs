@@ -111,9 +111,10 @@ namespace DrawioOleServer
                 {
                     double fs = Num(GetStyle(style, "fontSize", "12"), 12);
                     string font = GetStyle(style, "fontFamily", "Helvetica");
+                    string textColor = IsDark(fill) ? "#ffffff" : "#000000";
                     shapes.Append("<text x=\"").Append((x + w / 2).ToString(inv)).Append("\" y=\"")
                       .Append((y + h / 2 + fs * 0.35).ToString(inv))
-                      .Append("\" fill=\"#000000\" font-family=\"").Append(System.Security.SecurityElement.Escape(font))
+                      .Append("\" fill=\"").Append(textColor).Append("\" font-family=\"").Append(System.Security.SecurityElement.Escape(font))
                       .Append("\" font-size=\"").Append(fs.ToString(inv)).Append("px\" text-anchor=\"middle\">")
                       .Append(System.Security.SecurityElement.Escape(value)).Append("</text>");
                 }
@@ -163,6 +164,17 @@ namespace DrawioOleServer
                 "px\" height=\"" + (int)Math.Ceiling(vh) + "px\" viewBox=\"" +
                 minX.ToString(inv) + " " + minY.ToString(inv) + " " + vw.ToString(inv) + " " + vh.ToString(inv) +
                 "\">" + edges + shapes + "</svg>";
+        }
+
+        static bool IsDark(string color)
+        {
+            if (string.IsNullOrEmpty(color) || !color.StartsWith("#") || color.Length < 7) return false;
+            int r, g, b;
+            if (!int.TryParse(color.Substring(1, 2), System.Globalization.NumberStyles.HexNumber, null, out r) ||
+                !int.TryParse(color.Substring(3, 2), System.Globalization.NumberStyles.HexNumber, null, out g) ||
+                !int.TryParse(color.Substring(5, 2), System.Globalization.NumberStyles.HexNumber, null, out b))
+                return false;
+            return (0.299 * r + 0.587 * g + 0.114 * b) < 130;
         }
 
         static double Num(XAttribute attr, double fallback)
