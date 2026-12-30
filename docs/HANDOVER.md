@@ -1,0 +1,122 @@
+# draw.io OLE 服务器 — 交接文档
+
+> 面向接手本项目的智能体。目标是用最少时间理解现状、避免重踩已解决的坑、并能安全继续开发。
+> 最后更新：2026-12-30（master `17e40a2`）
+
+## 1. 项目目标与当前状态
+
+实现 Windows 进程外 OLE 本地服务器，使 draw.io 图形像 Visio 对象一样嵌入 Word / PowerPoint / WPS：
+
+- 「插入 → 对象」可插入 `DrawioOle.Document`；「由文件创建」直接识别 `.drawio` 文件；
+- 未激活态显示缓存的**真矢量 EMF 预览**，未安装本软件也能正常看图；
+- 双击对象弹出**独立顶层 draw.io 编辑窗口**（离线、WebView2 + 内置 draw.io webapp），右上角 X 可关闭，关闭后再次双击可重新打开；
+- 编辑保存后图 XML 与预览回流到文档中的 OLE 复合文档；文档可独立分发。
+
+**当前状态：功能实现完成，全量验收 `scripts/acceptance.ps1` 通过（`ACCEPTANCE PASS`）。** 代码在 `master`，工作区干净；`vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx` 均在 `.gitignore` 中由脚本生成/用户放置，不入库。
+
+## 2. 文件结构地图
+
+| 路径 | 职责 |
+| --- | --- |
+| `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md` | 设计规格（权威需求来源） |
+| `docs/superpowers/plans/2026-12-30-ole-drawio-server.md` | 8 任务实施计划 |
+| `docs/acceptance-notes.md` | 各轮验收记录与已知限制 |
+| `build.ps1` | Roslyn `csc.exe` 编译 Server 与 Tests，复制 vendor/webapp/fixtures 到 `out/`；cx `/win32icon:webapp\favicon.ico` |
+| `scripts/setup-dependencies.ps1` | 从本机 draw.io Desktop `app.asar` 解包 webapp；下载 SVG.NET 等 NuGet DLL 到 `vendor/` |
+| `scripts/register.ps1` / `verify-registry.ps1` | HKCU/HKLM 注册与 13 项严格校验（含 `.drawio` PersistentHandler） |
+| `scripts/install.ps1` | 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`（`-Machine` 装 Program Files），含许可文本与卸载 |
+| `scripts/acceptance.ps1` | 全量验收入口 |
+| `scripts/test-*.ps1` | 剪贴板/文件、PPT 插入、PPT 激活、真实文件、WPS 插入、SC_CLOSE 关闭、重开、真实鼠标点 X、无服务器查看 |
+| `src/DrawioOleServer/Program.cs` | STA 启动、`CoRegisterClassObject`、`RunOnSta`/`PostSta`、`WaitPumped`、**基于活动时间的空闲退出** |
+| `src/DrawioOleServer/ComInterfaces.cs` | 全部 COM 接口（严格 SDK v-table 顺序）+ Win32 P/Invoke |
+| `src/DrawioOleServer/ClassFactory.cs` | `IClassFactory`、活跃对象计数 |
+| `src/DrawioOleServer/OleObject.cs` | `IOleObject`/`IPersistStorage`/`IPersistFile`/`IViewObject2`/`IDataObject`/就地接口最小桩、枚举器 |
+| `src/DrawioOleServer/OleStorage.cs` | CFB 流读写（`DiagramXml`/`PreviewPng`/`PreviewEmf`/`Meta`）、压缩与 `UnwrapDiagramXml` |
+| `src/DrawioOleServer/PersistFile.cs` | `.drawio`/`.xml`/xmlpng（`tEXt`/`zTXt` `drawio`/`mxGraphModel`/`mxfile`）解析 |
+| `src/DrawioOleServer/PreviewConverter.cs` | SVG 预处理、SVG.NET→EMF、EMF→WMF 记录重放、`PngToEmf` 回退、依赖自检 |
+| `src/DrawioOleServer/PreviewRenderer.cs` | **隐藏离屏 WebView2** 调内嵌 draw.io 导出官方 SVG（首次插入预览的主路径） |
+| `src/DrawioOleServer/EditorWindow.cs` | 独立编辑窗口（静态 WndProc + `hWnd→实例` 映射、owned 顶层窗口、瞬时置顶、共享 WebView2 Environment） |
+| `src/DrawioOleServer/EmbedBridge.cs` | `embed=1&proto=json` shim 与消息处理（init/load/save/export/exit） |
+| `tests/*.cs` | 6+1 个测试套件：`ComContract`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`RealFileTests` |
+| `LICENSE-Apache-2.0.txt`、`LICENSE-MS-PL.txt`、`NOTICE` | 第三方许可与署名 |
+
+## 3. 关键决策与不可破坏的约束
+
+### 3.1 COM 注册（缺一不可）
+- CLSID `{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}`，ProgID `DrawioOle.Document`，持久处理器 `{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}`。
+- `InprocHandler32 = ole32.dll` **必须注册**：缺失时 `OleCreate`/Office 插入报 `REGDB_E_CLASSNOTREG`，而 `CoCreateInstance` 却成功，极难排查。
+- `.drawio` 的 `PersistentHandler` + `PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}` 让 Office/WPS「由文件创建」调用我们的 `IPersistFile`；否则变成通用 `Package` 图标对象。
+- `MiscStatus\1 = 131089`（不含就地激活标志），`Verb\0=&Edit`、`Verb\1=&Open`，`Insertable`、`DefaultIcon`（用 draw.io favicon）。
+- 设置注册表默认值必须用 `[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(...).SetValue('', ...)`；PowerShell `Set-ItemProperty -Name '(default)'` 在新键上会静默失败，`reg add` 解析引号和空值也有坑。
+
+### 3.2 线程与窗口模型（反复踩坑区）
+- OLE 调用落在 **MTA RPC 线程**；WebView2 与所有窗口操作必须在 **STA 主线程**，经 `Program.RunOnSta(Action)` 封送；`RunOnSta` 在已处于 STA 线程时直接执行，避免自锁。
+- 窗口类 `DrawioOleEditor` 的 WndProc **必须是静态回调**，通过 `s_byHwnd` 把消息路由到对应 `EditorWindow` 实例。曾因把委托绑定到首个实例，导致关闭时删错 `s_windows` 映射、留下失效 `existing` 条目，第二次双击打不开。
+- 编辑窗口是**容器拥有的顶层窗口**（owner 为 `DoVerb` 的 `hwndParent`，校验为可见顶层窗口，否则无 owner），加瞬时 `HWND_TOPMOST → HWND_NOTOPMOST` 与 `SetForegroundWindow`。**不要常驻 TOPMOST**（会压住 WPS 对话框导致 COM 卡死）。
+- `WM_CLOSE` 交 `DefWindowProc` 处理；清理放在 `WM_DESTROY`：**绝不要在其中同步调用 `IOleClientSite::SaveObject()`**（反向重入 WPS UI 线程会死锁约 15 秒，X 看似无响应）。WebView2 Controller 用 `Program.PostSta` 异步释放。
+- WebView2 `AreDefaultScriptDialogsEnabled = false` 防止 `beforeunload` JS 对话框阻塞关闭；`IsVisible = true` 且窗口创建在 `ShowWindow` 之后（否则 Chromium 子窗口隐藏）。
+- 每个服务器进程使用**独立的 WebView2 user-data 目录**（`drawio-ole-server-wv2-<pid>`）；共享目录会在新旧进程重叠时触发 Chromium profile 锁。
+
+### 3.3 服务器 lifetime
+- **基于最后活动时间的 30 秒空闲退出**（`Program.IdleExitMs`）：任何 OLE 入口刷新 `s_lastActivityTicks` 并重置定时器；无锁、无编辑窗口且空闲满 30 秒才退出；处理退出消息前二次校验 `ShouldQuitNow()` 消除竞态。
+- 不要退回依赖 `IOleObject::Close` 的引用计数——Office/WPS 关闭文档时通常不调用 `Close`，会导致服务器永不退出。
+
+### 3.4 预览与格式（关键取舍）
+- **首次插入/保存预览主路径**：`PreviewRenderer` 用隐藏离屏 WebView2 加载同一份 draw.io webapp（`embed=1&proto=json`），直接让 draw.io 导出官方 SVG，再经 SVG.NET 转真矢量 EMF + WMF。这消除了手写 `XmlToSvg` 的所有保真问题（圆形、椭圆、三角形、圆角、连线 z-order）。`XmlToSvg` 仅作隐藏渲染不可用时的降级回退。
+- **必须随包依赖**（缺一不可）：`Svg.dll` 3.4.8 (MS-PL)、`ExCSS.dll` 4.2.3、`System.Memory.dll` 4.0.1.2、`System.Runtime.CompilerServices.Unsafe.dll` 4.0.4.1、**`System.Numerics.Vectors.dll` 4.1.4.0**。缺 `System.Numerics.Vectors` 时 `SvgUnitConverter.Parse` 静默失败，带小数坐标的 `<rect>` 全变 0 导致填充丢失；`PreviewSelfCheck` 在启动时逐项校验。
+- `PreprocessSvg` 移除 `<foreignObject>` 与末尾 `Text is not SVG` 的 `<switch>`，让 `<text>` 回退分支参与渲染；显式设置像素 `Width/Height/ViewBox`。
+- `IDataObject` 同时提供 `CF_ENHMETAFILE`（真矢量 EMF）与 `CF_METAFILEPICT`（用 `EnumEnhMetaFile` + `PlayEnhMetaFileRecord` 将 EMF GDI 记录重放为经典 WMF）。**PowerPoint/WPS 保存刷新预览实际请求的是 cf=3 `CF_METAFILEPICT`**，只提供 cf=14 不会更新 `ppt/media/image*.emf`。
+- 渲染/导出时校验 `FORMATETC.tymed` 与 `dwAspect`；`CF_UNICODETEXT` 需 `\0` 结尾。
+- 进程退出用 `Native.ExitProcess(0)`（测试程序同理），避免 CLR 终结器释放 WebView2 RCW 时触发 `0xC0000409` fast-fail。
+
+### 3.5 外部软件与文件关联
+- 不依赖用户另装 Inkscape / Java / LibreOffice；draw.io Desktop CLI（`-x -f svg`）仅适合批处理，本机实测 1 秒但需 Electron 进程。
+- 注意：draw.io Docker 镜像的「EMF conversion」是 **EMF → SVG**（VSDX 导入用），不是 SVG → EMF。
+- **WPS 已知缺陷**：文件名含多个 `.`（如 `图1.15_模型火车控制系统.drawio`）时「由文件创建」报「无法创建对象，请确认对象已在系统注册表中注册」且不启动 COM；改名为 `图1-15_...drawio` 即可。PowerPoint 无此问题。
+
+## 4. 常用命令
+
+```powershell
+# 一次准备 + 编译 + 注册（首次或更新依赖后）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-dependencies.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Target All
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\register.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-registry.ps1
+
+# 全量验收（含 PPT/WPS 插入、预览、重开、点 X、无服务器查看）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
+
+# 单项单元测试
+.\out\DrawioOleServer.Tests.exe all
+.\out\DrawioOleServer.Tests.exe realfile "E:\path\to\diagram.drawio"
+
+# 每用户安装 / 卸载（会注册/反注册 .drawio 关联；卸载会清掉关联）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall
+```
+
+构建环境：Windows、VS 2022 Community（Roslyn `csc.exe`）、.NET Framework 4.8 运行时（4.7.2 引用程序集）、Windows SDK 10.0.26100、WebView2 Evergreen Runtime。**所有 `.ps1` 必须纯 ASCII**（Windows PowerShell 5.1 以 ANSI 读取无 BOM UTF-8，中文注释会吞掉下一行赋值）。
+
+## 5. 验收基线
+
+- `scripts/acceptance.ps1` → `ACCEPTANCE PASS`：
+  - 6 个单元测试套件 + `RealFileTests`（隐藏渲染与编辑器导出一致性、重开只读存储、SIMD 依赖、CF_METAFILEPICT、xmlpng）
+  - PowerPoint / WPS 插入真实文件（`p15_01_ABS刹车系统.drawio`、`图1.15_模型火车控制系统.drawio`）显示完整矢量图
+  - `OLEIVERB_SHOW` 不弹窗，`SC_CLOSE` 与真实鼠标点 X 关闭编辑器，关闭后二次双击重开
+  - 反注册后可打开已保存 pptx 且 OLE 形状与 EMF 正常
+- 关键提交：`977f3bd`（隐藏渲染）、`58bf5f8`（预览图层/圆角/图标/关闭）、`bb65ee0`（静态 WndProc/延迟退出/独立 profile/owned 窗口）、`17e40a2`（基于活动时间的空闲退出）。
+
+## 6. 已知限制与待办
+
+1. **Word UI 人工验证**：本机 Word 自动化 `AddOLEObject` 连内置 Excel 对象都挂起，Word 的「插入 → 对象 → 双击 → 保存回流」需人工确认。
+2. **WMF 回退保真**：`CF_METAFILEPICT` 由 EMF GDI 记录重放生成，EMF+ 专有记录不进入 WMF；复杂渐变/阴影在旧版 WMF 消费者中可能简化。真矢量 EMF (`CF_ENHMETAFILE`) 不受影响。
+3. **32 位 Office**：目前仅 x64；如需支持需增编 x86 并按 Office 位数安装。
+4. **安装包与签名**：目前是脚本部署，无 MSI/签名；如需企业分发需补。
+5. **临时 profile 目录**：`%TEMP%\drawio-ole-server-wv2-<pid>` 未在退出时删除；若长期运行可在安装/卸载脚本中清理陈旧目录。
+6. **延迟的 Minor 项**（见 `docs/acceptance-notes.md`）：初始 Bounds 用外窗尺寸、PreviewTests 未校验字形记录、日志路径依赖 `%LOCALAPPDATA%\Temp\opencode`、测试输出重复 OK 行、`Serialize` 写 `UtcNow`、注册脚本有重复逻辑。
+
+## 7. 接手建议
+
+- 从 `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md` 与本文第 3 节读起，再按 `Program.cs → OleObject.cs → EditorWindow.cs → EmbedBridge.cs → PreviewRenderer.cs` 顺序看代码。
+- 任何涉及窗口/WndProc、OLE 注册、退出条件、预览格式的改动，都必须跑 `scripts/acceptance.ps1` 全量验收，尤其是 `test-reopen-editor*.ps1` 与 `test-x-click.ps1`。
+- 若需提高预览性能：可复用已缓存的 `PreviewRenderer` 实例，当前每次 `RebuildPreview` 通过 `RequestInitialLoad + ExportSvg` 复用同一个隐藏 WebView2，单次约 0.1–0.3 秒。
