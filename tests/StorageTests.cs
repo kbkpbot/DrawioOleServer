@@ -1,0 +1,26 @@
+using System;
+using System.Linq;
+using DrawioOleServer;
+
+static class StorageTests
+{
+    public static int Run()
+    {
+        var data = new DiagramData {
+            Xml = "<mxfile host=\"DrawioOle\"><diagram id=\"d1\"><mxGraphModel/></diagram></mxfile>",
+            PreviewPng = new byte[] { 1, 2, 3 },
+            PreviewEmf = new byte[] { 4, 5, 6 },
+            ExtentHimetric = new Native.SIZE { cx = 10000, cy = 6000 },
+            ModifiedUtc = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc)
+        };
+        byte[] bytes = OleStorage.Serialize(data.Xml, data.PreviewPng, data.PreviewEmf, data.ExtentHimetric);
+        var back = OleStorage.Deserialize(bytes);
+        RunTests.Assert(back.Xml == data.Xml, "Xml roundtrip");
+        RunTests.Assert(back.PreviewPng.SequenceEqual(data.PreviewPng), "Png roundtrip");
+        RunTests.Assert(back.PreviewEmf.SequenceEqual(data.PreviewEmf), "Emf roundtrip");
+        RunTests.Assert(back.ExtentHimetric.cx == 10000 && back.ExtentHimetric.cy == 6000, "Extent roundtrip");
+        Console.WriteLine("  OK serialize/deserialize");
+        RunTests.Assert(OleStorage.DefaultDiagramXml.Contains("<mxGraphModel"), "DefaultDiagramXml");
+        return 0;
+    }
+}
