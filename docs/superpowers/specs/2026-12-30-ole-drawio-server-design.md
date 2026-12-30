@@ -228,7 +228,7 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 | 阶段 | 交付 | 验证方式 |
 | --- | --- | --- |
 | P1 COM 与存储 | 类工厂、注册、`IOleObject`/`IPersistStorage`/`IDataObject`/`IViewObject2`、CFB 流读写 | COM 契约测试 + PPT 插入/保存/重开 |
-| P2 编辑器窗口与协议 | STA 窗口、WebView2、本地 HTTP、embed shim、save/export 回流 | PPT 双击弹窗 + 预览更新 |
+| P2 编辑器窗口与协议 | STA 窗口、WebView2、虚拟主机名映射、embed shim、save/export 回流 | PPT 双击弹窗 + 预览更新 |
 | P3 预览与剪贴板 | PNG→EMF/WMF、`CF_METAFILEPICT`、`IPersistFile`、`CF_EMBEDDEDOBJECT` | PPT/Word 粘贴与预览刷新测试 |
 | P4 安装与打磨 | 安装器、配置注入、错误处理、署名、Word UI 验证 | 干净环境部署测试 |
 
