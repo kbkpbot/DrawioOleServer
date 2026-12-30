@@ -23,3 +23,4 @@ if ($Target -in @('Tests', 'All')) {
 }
 Copy-Item "$root\vendor\*.dll" $out -Force
 if (-not (Test-Path "$out\webapp")) { Copy-Item "$root\webapp" "$out\webapp" -Recurse }
+if (Test-Path "$root\fixtures") { Copy-Item "$root\fixtures" "$out\fixtures" -Recurse -Force }

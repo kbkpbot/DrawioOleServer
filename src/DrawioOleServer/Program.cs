@@ -15,6 +15,8 @@ namespace DrawioOleServer
         static int s_lockCount = 0;
         static DrawioOleObject.WndProcDelegate s_staPumpProc;
 
+        public static void LogWrite(string text) { Log.Write(text); }
+
         public static void AddActiveObject(int delta)
         {
             Interlocked.Add(ref s_activeObjects, delta);
