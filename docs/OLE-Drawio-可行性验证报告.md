@@ -10,7 +10,7 @@
 
 | 条目 | 结论 |
 | --- | --- |
-| 双击行为 | **就地激活（in-place activation）**：在 Word/PPT 文档原位打开 draw.io 编辑界面，编辑保存后更新文档中的对象 |
+| 双击行为 | **弹出独立编辑窗口**（见第 7 节）：对齐现代 Office 中嵌入 Visio 对象的体验；纯 OLE 服务器实现，不开发 Office 加载项，编辑保存后更新文档中的对象 |
 | 技术栈 | 尚未最终拍板；先比较方案取舍与可行性 |
 | draw.io 来源 | 优先复用**本机已安装的 draw.io 桌面版**，完全离线、版本可控 |
 | 成功标准（推断，待正式设计确认） | 插入 → 显示 → 双击编辑 → 保存回流整条链路跑通；文档可独立分发，不依赖外部 `.drawio` 文件 |
@@ -99,3 +99,29 @@
 3. 预览图先用高分辨率 PNG（优先 `xmlpng`，XML 与图像同源）；如需 Word/PPT 无损缩放，再评估复用 draw.io 的 SVG → EMF 转换能力。
 4. 注册方式：安装器写 `HKLM\Software\Classes`（需管理员）或每用户 `HKCU\Software\Classes`（免管理员）；两者都必须包含 `InprocHandler32=ole32.dll`。
 5. 分发时随附 `WebView2Loader.dll`、`Microsoft.Web.WebView2.Core.dll` 与解包的 draw.io webapp，并保留 Apache-2.0 许可与署名文件。
+
+## 7. 体验目标收敛：Visio 式独立编辑窗口
+
+用户明确目标：**使用体验与在 Word/PPT 中嵌入 Visio 对象一样**。据此收敛如下：
+
+- **双击形态选择**：弹出服务器进程的独立顶层编辑窗口（带完整 draw.io 工具栏），而非在文档内嵌画布 + 合并 Office Ribbon。这与微软[当前支持文档](https://support.microsoft.com/en-us/office/copy-a-visio-drawing-to-word-powerpoint-or-excel-e301fef0-27cf-4540-9f91-901a824074ee)描述的现代 Office 嵌入 Visio 行为一致；在 Ribbon 时代，OLE 接口本身无法注入自定义选项卡，若要做 Ribbon 融合必须额外开发 Office COM 加载项，本项目不采用。
+- **部署形态**：纯 OLE 本地服务器，无需 Word/PPT 加载项；查看者即使未安装本软件，仍可依靠文档内缓存的矢量预览正常看图。
+
+### 7.1 与第 4 节 Spike 相比的设计调整
+
+| 方面 | 第 4 节 Spike（就地激活） | 目标形态（独立编辑窗口） |
+| --- | --- | --- |
+| `DoVerb` | `OLEIVERB_PRIMARY` → 在 Office 父窗口下创建子 HWND | `OLEIVERB_PRIMARY` / `OPEN` / `SHOW` → 打开独立顶层窗口；`HIDE` → 隐藏 |
+| 线程与窗口 | 子 HWND + WebView2 必须绑定到 STA 线程，需处理跨进程消息死锁 | 独立顶层窗口 + 自己的 STA 消息循环，不挂在 Office 窗口树下 |
+| `GetMiscStatus` | 含 `OLEMISC_INSIDEOUT` / `OLEMISC_ACTIVATEWHENVISIBLE` 等就地标志 | 去掉就地标志，保留 `OLEMISC_SETCLIENTSITEFIRST`、`OLEMISC_CANTLINKINSIDE`、`OLEMISC_RECOMPOSEONRESIZE` |
+| 命令与动词 | `EnumVerbs` 返回 `E_NOTIMPL` | 注册 `Verb\0 = &Edit`、`Verb\1 = &Open`，实现 `EnumVerbs` |
+| 静态预览 | `IDataObject` 返回 `DV_E_FORMATETC`，`IViewObject2::Draw` 为文字占位 | 必须提供真实 `CF_ENHMETAFILE` / `CF_METAFILEPICT`，并将 `\2OlePres000` 写入 OLE 复合文档（对应 OOXML 中 `media/image*.emf`） |
+| 数据持久化 | `IPersistStorage` 空实现 | `IStorage` 中写入 draw.io XML 与 EMF 预览；`IPersistFile` 支持「由文件创建」`.drawio` |
+| 保存回流 | 未实现 | 编辑器 `save` 事件 → 更新存储与预览 → `IAdviseSink::OnViewChange` + `IOleClientSite::SaveObject` |
+| 剪贴板 | 未实现 | `IDataObject` 支持 `CF_EMBEDDEDOBJECT` / `CF_OBJECTDESCRIPTOR`，对应 Visio → Office 的复制粘贴体验 |
+
+### 7.2 仍需验证的技术风险
+
+1. **矢量 EMF 预览**：draw.io 原生导出 SVG/PNG；Windows 上生成真矢量 EMF 需额外转换（可调研复用 draw.io Docker 镜像的 EMF 转换能力，或先以高 DPI PNG 封装进 EMF 作过渡）。
+2. **本地离线 embed 协议**：`app.min.js` 含 `embed=1&proto=json` 相关标识，但需实测从本地 HTTP 服务完整跑通 `{event:'init'} → {action:'load'} → {event:'save'/'export'}`。
+3. **Word 插入路径**：第 4 节中 Word 自动化 `AddOLEObject` 连内置 Excel 对象都挂起，需通过 Word UI「插入 → 对象」或剪贴板粘贴再验证。
