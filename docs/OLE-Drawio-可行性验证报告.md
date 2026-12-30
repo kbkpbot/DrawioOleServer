@@ -120,8 +120,30 @@
 | 保存回流 | 未实现 | 编辑器 `save` 事件 → 更新存储与预览 → `IAdviseSink::OnViewChange` + `IOleClientSite::SaveObject` |
 | 剪贴板 | 未实现 | `IDataObject` 支持 `CF_EMBEDDEDOBJECT` / `CF_OBJECTDESCRIPTOR`，对应 Visio → Office 的复制粘贴体验 |
 
-### 7.2 仍需验证的技术风险
+### 7.2 验证结论
 
-1. **矢量 EMF 预览**：draw.io 原生导出 SVG/PNG；Windows 上生成真矢量 EMF 需额外转换（可调研复用 draw.io Docker 镜像的 EMF 转换能力，或先以高 DPI PNG 封装进 EMF 作过渡）。
-2. **本地离线 embed 协议**：`app.min.js` 含 `embed=1&proto=json` 相关标识，但需实测从本地 HTTP 服务完整跑通 `{event:'init'} → {action:'load'} → {event:'save'/'export'}`。
-3. **Word 插入路径**：第 4 节中 Word 自动化 `AddOLEObject` 连内置 Excel 对象都挂起，需通过 Word UI「插入 → 对象」或剪贴板粘贴再验证。
+第 8 节的第二轮验证已跑通本地离线 embed 协议、EMF 预览写回与保存回流；Word 插入路径与真矢量 EMF 转换仍需在正式设计阶段确认（见 8.3）。
+
+## 8. 第二轮可行性验证（独立窗口 + 官方 embed 协议 + EMF 预览 + 保存回流）：通过
+
+在临时目录 `C:\Users\DDT\AppData\Local\Temp\opencode\ole-spike2\` 另建一次性原型（可丢弃，测试注册表项已清除），验证 Visio 式目标形态的关键链路。
+
+### 8.1 已验证通过的链路
+
+1. **独立编辑窗口**：PowerPoint 插入 `DrawioOle.Document` 后，`DoVerb(OLEIVERB_PRIMARY)` 在服务器进程的 STA 线程创建独立顶层窗口并承载 WebView2；截图确认 draw.io 完整编辑器（含 `Save` / `Save & Exit` / `Exit`、图形已加载）正常显示。
+2. **官方 embed 协议离线可用**：通过本地回环 HTTP 承载解包的 webapp，URL 带 `embed=1&proto=json&spin=1&ui=atlas&saveAndExit=1`，完整跑通 `{event:'init'} → {action:'load', xml} → {event:'load'} → {action:'export', format:'png'} → {event:'export', data}`。因 WebView2 顶层窗口没有真实 iframe 父窗口，需注入轻量 shim 模拟 `window.parent` / `window.opener` 并校正 `MessageEvent.source`，宿主与编辑器用 `postMessage` 桥接。
+3. **Visio 式预览与保存回流**：`EnumFormatEtc` / `IDataObject` 同时提供 `CF_ENHMETAFILE`（`TYMED_ENHMF`）与 `CF_METAFILEPICT`（`TYMED_MFPICT`），`IViewObject2::Draw` 播放 EMF。编辑器导出 PNG 后生成 EMF/WMF 预览并调用 `IAdviseSink::OnViewChange` + `IOleClientSite::SaveObject`；PowerPoint 重新请求 `CF_METAFILEPICT`，保存的 `.pptx` 中出现 `ppt/media/image1.emf`（51652 字节，与更新后的 EMF 一致）与 `ppt/embeddings/oleObject1.bin`。这正是 Visio 对象「文档内含可编辑 OLE 本体 + EMF 缓存预览、无软件也能看图」的结构。
+4. **注册项**：`LocalServer32`、`InprocHandler32=ole32.dll`、`Insertable`、`ProgID`、`DefaultIcon`、`Verb\0=&Edit`、`Verb\1=&Open`、不含就地标志的 `MiscStatus\1=131089`。
+
+### 8.2 本轮新增的 5 个工程要点
+
+1. **WebView2 顶层窗口必须设置 `controller.IsVisible = true`**：在窗口 `ShowWindow` 之前创建 Controller 时，其 `Chrome_WidgetWin_0` 子窗口默认隐藏；另需为顶层窗口设置 `WS_CLIPCHILDREN | WS_CLIPSIBLINGS`，并在 `WM_PAINT` 中正确调用 `BeginPaint/EndPaint`。
+2. **`RunOnSta` 必须识别当前已在 STA 线程**：`WebMessageReceived` 回调本身就运行在 STA 线程上，若再向 STA 泵投消息并阻塞等待会自锁。
+3. **PowerPoint 刷新 `media/*.emf` 用的是 `CF_METAFILEPICT`（cf=3, `TYMED_MFPICT`=32）**：仅提供 `CF_ENHMETAFILE` 只能满足插入时的部分查询，保存时仍会沿用旧预览。
+4. **embed 协议需要 shim 桥接**：draw.io 以 `window.opener || window.parent` 作为 `postMessage` 目标并校验 `event.source`；在 WebView2 顶层窗口中需模拟该对象并让宿主消息的 `source` 与之相等。
+5. **OLE 调用仍在 MTA RPC 线程**：窗口创建、`IAdviseSink::OnViewChange`、`SaveObject` 等跨线程调用需注意封送与重入。
+
+### 8.3 剩余风险
+
+- **真矢量 EMF**：本轮 EMF/WMF 由 draw.io 导出的 PNG 封装而成（EMF 容器内为位图），可保证预览随编辑刷新且 Office 正常显示，但并非矢量；若要与 Visio 的矢量清晰度完全一致，需引入 SVG → EMF 矢量转换（可调研复用 draw.io Docker 镜像的 EMF 转换能力）。
+- **Word 插入与对象持久化**：`IPersistStorage::Save` 目前只记录调用，尚未把 draw.io XML 实际写入 `IStorage` 流（例如 `DiagramXml`）。正式实现需落地流读写、`IPersistFile`、`EnumVerbs` 与剪贴板 `CF_EMBEDDEDOBJECT`，并在 Word UI「插入 → 对象」路径上验证（本机 Word 自动化 `AddOLEObject` 连内置 Excel 对象都挂起，属自动化环境问题）。
