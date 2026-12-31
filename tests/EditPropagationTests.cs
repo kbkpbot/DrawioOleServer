@@ -21,7 +21,15 @@ static class EditPropagationTests
     sealed class Sink : IAdviseSink
     {
         public int ViewChanges;
-        public int OnDataChange(ref Native.FORMATETC f, ref Native.STGMEDIUM m) { return 0; }
+        public int DataChanges;
+        public int OnDataChange(ref Native.FORMATETC f, ref Native.STGMEDIUM m)
+        {
+            if (f.cfFormat == Native.CF_METAFILEPICT && m.tymed == Native.TYMED_MFPICT && m.union != IntPtr.Zero)
+                Interlocked.Increment(ref DataChanges);
+            // Sink owns the STGMEDIUM supplied by the object.
+            Native.ReleaseStgMedium(ref m);
+            return 0;
+        }
         public int OnViewChange(uint aspect, int index) { Interlocked.Increment(ref ViewChanges); return 0; }
         public int OnRename(IntPtr pmk) { return 0; }
         public int OnSave() { return 0; }
@@ -70,6 +78,15 @@ static class EditPropagationTests
         string hook = bridge.ExecuteScript(
             "typeof window.__oleEditorUi === 'object' && !!window.__oleEditorUi.editor");
         RunTests.Assert(hook == "true", "EditorUi test hook available");
+        RunTests.Assert(!obj.ExtentFromContainer, "Initial extent is content-derived");
+        RunTests.Assert(obj.ContentExtent.cx != EditorCanvas.DefaultExtent.cx ||
+            obj.ContentExtent.cy != EditorCanvas.DefaultExtent.cy,
+            "Content extent derived from draw.io bounds: " + obj.ContentExtent.cx + "x" + obj.ContentExtent.cy);
+        Native.SIZE containerSize = new Native.SIZE { cx = 20000, cy = 12000 };
+        ((IOleObject)obj).SetExtent(Native.DVASPECT_CONTENT, ref containerSize);
+        RunTests.Assert(obj.ExtentFromContainer && obj.Extent.cx == 20000,
+            "Explicit container SetExtent is respected");
+        RunTests.Assert(obj.ContentExtent.cx != 20000, "Natural content extent retained for aspect fit");
 
         const string editScript = @"(function(){
             try {
@@ -110,6 +127,7 @@ static class EditPropagationTests
         RunTests.Assert(!xml.Contains("To be deleted"), "Deleted shape absent from OLE XML");
         RunTests.Assert(!xml.Contains("Hello draw.io OLE"), "Original label replaced");
         RunTests.Assert(site.SaveCalls > 0, "IOleClientSite.SaveObject called");
+        RunTests.Assert(sink.DataChanges > 0, "IAdviseSink.OnDataChange delivered refreshed CF_METAFILEPICT");
         RunTests.Assert(sink.ViewChanges > 0, "IAdviseSink.OnViewChange called");
         RunTests.Assert(obj.VectorPreviewEmf != null && obj.VectorPreviewEmf.Length > 0, "EMF preview generated");
         RunTests.Assert(obj.MetafilePictWmf != null && obj.MetafilePictWmf.Length > 0, "WMF preview generated");
@@ -134,6 +152,25 @@ static class EditPropagationTests
         RunTests.Assert(reloaded.Contains("Modified in OLE test") && reloaded.Contains("Added in OLE test") &&
             !reloaded.Contains("To be deleted"), "Edited graph reloaded in editor: " + reloaded);
         Console.WriteLine("  OK edits persist across close/reopen");
+
+        // Reproduce the reported scenario: add a circle, then click "Save & Exit" (exit:true).
+        int saveBefore = site.SaveCalls, dataBefore = sink.DataChanges, viewBefore = sink.ViewChanges;
+        string addCircle = bridge2.ExecuteScript(
+            "(function(){ try { var ui = window.__oleEditorUi, g = ui.editor.graph; " +
+            "g.insertVertex(g.getDefaultParent(), 'circle-cell', 'Circle from editor', 520, 100, 90, 90, " +
+            "'ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;'); " +
+            "setTimeout(function(){ ui.actions.get('saveAndExit').funct(); }, 0); " +
+            "return 'ok'; } catch(e){ return 'ERR:' + e; } })()");
+        RunTests.Assert(addCircle == "\"ok\"", "Circle added and saveAndExit invoked: " + addCircle);
+        PumpUntil(() => !EditorWindow.IsOpen(obj), 20000);
+        RunTests.Assert(!EditorWindow.IsOpen(obj), "Save & Exit closes editor");
+        string exitedXml = obj.DiagramXml;
+        RunTests.Assert(exitedXml.Contains("circle-cell") && exitedXml.Contains("ellipse;"),
+            "Circle propagated to OLE XML on Save & Exit");
+        RunTests.Assert(site.SaveCalls > saveBefore, "SaveObject called on Save & Exit");
+        RunTests.Assert(sink.DataChanges > dataBefore, "Refreshed metafile pushed on Save & Exit");
+        RunTests.Assert(sink.ViewChanges > viewBefore, "OnViewChange called on Save & Exit");
+        Console.WriteLine("  OK add circle + Save & Exit propagates refreshed metafile and closes");
 
         ((IOleObject)obj).Close(0);
         ((IOleObject)obj).Unadvise(cookie);

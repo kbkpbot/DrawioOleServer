@@ -17,6 +17,8 @@ namespace DrawioOleServer
         public byte[] Emf;
         public byte[] Wmf;
         public bool IsVector;
+        public int WidthPx;
+        public int HeightPx;
     }
 
     public interface IPreviewConverter
@@ -56,7 +58,8 @@ namespace DrawioOleServer
                     {
                         byte[] emf = RenderSvgToEmf(doc, w, h);
                         if (emf != null && emf.Length > 0)
-                            return new PreviewResult { Emf = emf, Wmf = EmfToWmf(emf, w, h), IsVector = true };
+                            return new PreviewResult { Emf = emf, Wmf = EmfToWmf(emf, w, h), IsVector = true,
+                                WidthPx = w, HeightPx = h };
                     }
                 }
             }
@@ -66,7 +69,8 @@ namespace DrawioOleServer
             int pw = Math.Max(1, (int)Math.Round(extentHimetric.cx * 96.0 / 2540.0));
             int ph = Math.Max(1, (int)Math.Round(extentHimetric.cy * 96.0 / 2540.0));
             byte[] fallbackEmf = PngToEmf(pngFallback, pw, ph);
-            return new PreviewResult { Emf = fallbackEmf, Wmf = EmfToWmf(fallbackEmf, pw, ph), IsVector = false };
+            return new PreviewResult { Emf = fallbackEmf, Wmf = EmfToWmf(fallbackEmf, pw, ph), IsVector = false,
+                WidthPx = pw, HeightPx = ph };
         }
 
         public static string XmlToSvg(string diagramXml)

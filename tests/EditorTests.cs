@@ -82,6 +82,22 @@ static class EditorTests
         RunTests.Assert(EditorLanguage.Resolve("") == "en", "empty culture falls back to en");
         Console.WriteLine("  OK editor language mapping (system=" + EditorLanguage.SystemCultureName +
             " -> " + EditorLanguage.ResolveSystem() + ")");
+
+        // Canvas auto-sizing from draw.io content bounds and aspect-preserving rendering.
+        Native.SIZE natural = EditorCanvas.ExtentFromBoundsPx(740, 644);
+        RunTests.Assert(natural.cx > 19000 && natural.cx < 21000, "Content width drives extent: " + natural.cx);
+        RunTests.Assert(Math.Abs((double)natural.cx / natural.cy - 756.0 / 660.0) < 0.02, "Content aspect preserved");
+        RunTests.Assert(EditorCanvas.ExtentFromBoundsPx(0, 0).cx == 10000, "Invalid bounds fall back to default");
+        RunTests.Assert(EditorCanvas.ExtentFromBoundsPx(10000, 10).cx <= EditorCanvas.MaxHimetric,
+            "Extent clamped to max");
+        Native.RECT box = new Native.RECT { left = 0, top = 0, right = 1000, bottom = 500 };
+        Native.RECT fit = EditorCanvas.FitInside(box, 200, 100);
+        RunTests.Assert(fit.left == 0 && fit.top == 0 && fit.right == 1000 && fit.bottom == 500,
+            "Matching aspect fills bounds");
+        Native.RECT fit2 = EditorCanvas.FitInside(box, 100, 200);
+        RunTests.Assert(fit2.right - fit2.left == 250 && fit2.bottom - fit2.top == 500 &&
+            fit2.left == 375, "Tall content letterboxed and centered");
+        Console.WriteLine("  OK content-adaptive canvas extent and aspect fit");
         return 0;
     }
 }

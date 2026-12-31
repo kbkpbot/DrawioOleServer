@@ -25,7 +25,9 @@ namespace DrawioOleServer
         string m_curFile;
         static short s_cfEmbeddedObject;
         static short s_cfObjectDescriptor;
-        Native.SIZE m_extent = new Native.SIZE { cx = 10000, cy = 6000 };
+        Native.SIZE m_extent = EditorCanvas.DefaultExtent;
+        Native.SIZE m_contentExtent = EditorCanvas.DefaultExtent;
+        bool m_extentFromContainer;
 
         public DrawioOleObject()
         {
@@ -43,6 +45,24 @@ namespace DrawioOleServer
         public string DiagramXml { get { lock (m_sync) return m_data.Xml; } }
         public byte[] VectorPreviewEmf { get { lock (m_sync) return m_emf; } }
         public byte[] MetafilePictWmf { get { lock (m_sync) return m_wmf; } }
+        public Native.SIZE ContentExtent { get { lock (m_sync) return m_contentExtent; } }
+        public Native.SIZE Extent { get { lock (m_sync) return m_extent; } }
+        public bool ExtentFromContainer { get { lock (m_sync) return m_extentFromContainer; } }
+
+        // Called when draw.io reports the actual content bounds (load/save messages).
+        public void UpdateContentExtentPx(double widthPx, double heightPx)
+        {
+            Native.SIZE natural = EditorCanvas.ExtentFromBoundsPx(widthPx, heightPx);
+            lock (m_sync)
+            {
+                m_contentExtent = natural;
+                if (!m_extentFromContainer)
+                {
+                    m_extent = natural;
+                    m_data.ExtentHimetric = natural;
+                }
+            }
+        }
 
         internal void SimulateEditorSave(string xml)
         {
@@ -60,6 +80,15 @@ namespace DrawioOleServer
                 sourceSvg = SvgNetPreviewConverter.XmlToSvg(xmlFallback);
             if (string.IsNullOrWhiteSpace(sourceSvg)) sourceSvg = OleStorage.DefaultDiagramSvg;
             PreviewResult r = m_preview.Convert(sourceSvg, m_data.PreviewPng, m_extent);
+            if (r.WidthPx > 0 && r.HeightPx > 0)
+            {
+                m_contentExtent = EditorCanvas.ExtentFromBoundsPx(r.WidthPx, r.HeightPx);
+                if (!m_extentFromContainer)
+                {
+                    m_extent = m_contentExtent;
+                    m_data.ExtentHimetric = m_extent;
+                }
+            }
             m_data.PreviewEmf = r.Emf;
             m_emf = r.Emf;
             m_wmf = r.Wmf;
@@ -87,19 +116,48 @@ namespace DrawioOleServer
         {
             IAdviseSink[] sinks;
             IOleClientSite site;
+            byte[] wmf;
+            Native.SIZE extent;
             lock (m_sync)
             {
                 sinks = new IAdviseSink[m_advises.Values.Count];
                 m_advises.Values.CopyTo(sinks, 0);
                 site = m_site;
+                wmf = m_wmf;
+                extent = m_contentExtent;
             }
+            // Persist the object first, then push the refreshed metafile directly to
+            // advise sinks. Relying on OnViewChange alone does not refresh the cached
+            // picture in PowerPoint/WPS when the editor closes immediately (Save & Exit).
+            try { if (site != null) site.SaveObject(); }
+            catch (Exception ex) { Program.LogWrite("SaveObject failed: " + ex.Message); }
             foreach (IAdviseSink sink in sinks)
             {
+                if (wmf != null && wmf.Length > 0)
+                {
+                    IntPtr hglobal = IntPtr.Zero;
+                    try { hglobal = SvgNetPreviewConverter.BuildMetafilePict(wmf, extent); }
+                    catch (Exception ex) { Program.LogWrite("BuildMetafilePict failed: " + ex.Message); }
+                    if (hglobal != IntPtr.Zero)
+                    {
+                        Native.FORMATETC fmt = new Native.FORMATETC {
+                            cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT,
+                            lindex = -1, tymed = Native.TYMED_MFPICT
+                        };
+                        Native.STGMEDIUM med = new Native.STGMEDIUM {
+                            tymed = Native.TYMED_MFPICT, union = hglobal, pUnkForRelease = IntPtr.Zero
+                        };
+                        try { sink.OnDataChange(ref fmt, ref med); } // sink takes ownership of med
+                        catch (Exception ex)
+                        {
+                            Program.LogWrite("OnDataChange failed: " + ex.Message);
+                            Native.ReleaseStgMedium(ref med);
+                        }
+                    }
+                }
                 try { sink.OnViewChange(Native.DVASPECT_CONTENT, -1); }
                 catch (Exception ex) { Program.LogWrite("OnViewChange failed: " + ex.Message); }
             }
-            try { if (site != null) site.SaveObject(); }
-            catch (Exception ex) { Program.LogWrite("SaveObject failed: " + ex.Message); }
         }
 
         internal void NotifyEditorClosed()
@@ -199,7 +257,18 @@ namespace DrawioOleServer
             pszUserType = Marshal.StringToCoTaskMemUni("Draw.io Diagram");
             return Native.S_OK;
         }
-        public int SetExtent(uint dwDrawAspect, ref Native.SIZE psizel) { lock (m_sync) m_extent = psizel; return Native.S_OK; }
+        public int SetExtent(uint dwDrawAspect, ref Native.SIZE psizel)
+        {
+            lock (m_sync)
+            {
+                if (dwDrawAspect == Native.DVASPECT_CONTENT && psizel.cx > 0 && psizel.cy > 0)
+                {
+                    m_extent = psizel;
+                    m_extentFromContainer = true;
+                }
+            }
+            return Native.S_OK;
+        }
         public int GetExtent(uint dwDrawAspect, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
         public int Advise(IAdviseSink pAdvSink, out uint pdwConnection)
         {
@@ -315,6 +384,9 @@ namespace DrawioOleServer
             lock (m_sync) emf = m_emf;
             if (emf == null) return Native.S_OK;
             Native.RECT rc = (Native.RECT)Marshal.PtrToStructure(lprcBounds, typeof(Native.RECT));
+            Native.SIZE content;
+            lock (m_sync) content = m_contentExtent;
+            rc = EditorCanvas.FitInside(rc, content.cx, content.cy);
             IntPtr hemf = Native.SetEnhMetaFileBits((uint)emf.Length, emf);
             if (hemf != IntPtr.Zero)
             {
@@ -340,7 +412,7 @@ namespace DrawioOleServer
             byte[] emf, wmf;
             string xml;
             Native.SIZE extent;
-            lock (m_sync) { emf = m_emf; wmf = m_wmf; xml = m_data.Xml ?? ""; extent = m_extent; }
+            lock (m_sync) { emf = m_emf; wmf = m_wmf; xml = m_data.Xml ?? ""; extent = m_contentExtent; }
             if (f.cfFormat == Native.CF_ENHMETAFILE && emf != null && (f.tymed & Native.TYMED_ENHMF) != 0)
             {
                 m.tymed = Native.TYMED_ENHMF;

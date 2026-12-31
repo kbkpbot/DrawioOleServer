@@ -175,6 +175,7 @@ namespace DrawioOleServer
         [DllImport("kernel32.dll")] public static extern bool GlobalUnlock(IntPtr hMem);
         [DllImport("kernel32.dll")] public static extern IntPtr GlobalFree(IntPtr hMem);
         [DllImport("kernel32.dll")] public static extern void ExitProcess(uint uExitCode);
+        [DllImport("ole32.dll")] public static extern void ReleaseStgMedium(ref STGMEDIUM pmedium);
     }
 
     [ComImport, Guid("00000001-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

@@ -67,6 +67,7 @@ namespace DrawioOleServer
         bool m_testPngOnly;
         readonly System.Threading.ManualResetEventSlim m_svgReady = new System.Threading.ManualResetEventSlim(false);
         readonly System.Threading.ManualResetEventSlim m_pngReady = new System.Threading.ManualResetEventSlim(false);
+        System.Threading.Timer m_closeTimer;
         readonly System.Threading.ManualResetEventSlim m_loaded = new System.Threading.ManualResetEventSlim(false);
 
         static bool WaitPumped(System.Threading.ManualResetEventSlim ev, int timeoutMs)
@@ -117,6 +118,7 @@ namespace DrawioOleServer
             try { m_loaded.Set(); } catch { }
             try { m_svgReady.Set(); } catch { }
             try { m_pngReady.Set(); } catch { }
+            if (m_closeTimer != null) { m_closeTimer.Dispose(); m_closeTimer = null; }
             m_loaded.Dispose();
             m_svgReady.Dispose();
             m_pngReady.Dispose();
@@ -181,12 +183,18 @@ namespace DrawioOleServer
                 string ev = evObj as string;
                 if (ev == "jserror") { Program.LogWrite("EDITOR JS ERROR: " + json); return; }
                 if (ev == "init") RequestInitialLoad(m_initialXml ?? (m_owner != null ? m_owner.DiagramXml : OleStorage.DefaultDiagramXml));
-                else if (ev == "load") m_loaded.Set();
+                else if (ev == "load")
+                {
+                    ApplyBounds(dict);
+                    m_loaded.Set();
+                }
                 else if (ev == "save")
                 {
+                    ApplyBounds(dict);
                     object xmlObj;
                     if (dict.TryGetValue("xml", out xmlObj) && xmlObj is string) m_xml = (string)xmlObj;
                     m_pendingClose = dict.ContainsKey("exit") && dict["exit"] is bool && (bool)dict["exit"];
+                    Program.LogWrite("SAVE event exit=" + m_pendingClose);
                     Send(new { action = "export", format = "svg", spinKey = "saving" });
                 }
                 else if (ev == "export")
@@ -221,7 +229,16 @@ namespace DrawioOleServer
                         Program.LogWrite("EDITOR SAVED: xml=" + (m_xml == null ? 0 : m_xml.Length) + " svg=" + (m_svg == null ? 0 : m_svg.Length) + " png=" + png.Length);
                         bool close = m_pendingClose || m_requestedSaveOnExit;
                         m_pendingClose = false; m_requestedSaveOnExit = false;
-                        if (close) m_close();
+                        if (close)
+                        {
+                            // Save & Exit: let the container process OnDataChange/SaveObject and
+                            // fetch the refreshed metafile before destroying the editor window.
+                            // Keep a rooted reference: an unreferenced Timer can be GC'd before firing.
+                            m_closeTimer = new System.Threading.Timer(_ => {
+                                try { if (m_close != null) m_close(); }
+                                catch (Exception ex) { Program.LogWrite("Deferred close failed: " + ex.Message); }
+                            }, null, 500, System.Threading.Timeout.Infinite);
+                        }
                     }
                 }
                 else if (ev == "exit")
@@ -236,6 +253,27 @@ namespace DrawioOleServer
                 }
             }
             catch (Exception ex) { Program.LogWrite("EmbedBridge error: " + ex); }
+        }
+
+        void ApplyBounds(Dictionary<string, object> dict)
+        {
+            if (m_owner == null) return;
+            object boundsObj;
+            if (!dict.TryGetValue("bounds", out boundsObj)) return;
+            var bounds = boundsObj as Dictionary<string, object>;
+            if (bounds == null) return;
+            double w, h;
+            if (TryNumber(bounds, "width", out w) && TryNumber(bounds, "height", out h))
+                m_owner.UpdateContentExtentPx(w, h);
+        }
+
+        static bool TryNumber(Dictionary<string, object> dict, string key, out double value)
+        {
+            value = 0;
+            object o;
+            if (!dict.TryGetValue(key, out o) || o == null) return false;
+            return double.TryParse(Convert.ToString(o, System.Globalization.CultureInfo.InvariantCulture),
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
         }
     }
 }

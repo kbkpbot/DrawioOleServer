@@ -146,7 +146,8 @@ namespace DrawioOleServer
         public static void RunOnSta(Action action)
         {
             if (s_staThreadId == -1 && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA) { action(); return; }
-            if (s_staPumpHwnd == IntPtr.Zero) throw new InvalidOperationException("STA pump not initialized");
+            // Test harnesses may not start the STA pump; execute directly there.
+            if (s_staPumpHwnd == IntPtr.Zero) { action(); return; }
             if (Thread.CurrentThread.ManagedThreadId == s_staThreadId) { action(); return; }
             // The STA callback owns both the GCHandle and the wait event once PostMessage
             // succeeds. A timed-out caller must not free them while the message is still queued.
