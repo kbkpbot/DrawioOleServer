@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md`
 
+> **状态（2026-12-31）：** 8 个任务已实施完成；下方复选框保留为历史实施快照，未逐项回填。实现与设计的最终差异以设计规格和 `docs/HANDOVER.md` 为准。
+
 ## Global Constraints
 
 - 目标平台：Windows x64，.NET Framework 4.8（引用程序集 v4.7.2 编译），Office 16（Word/PPT）。

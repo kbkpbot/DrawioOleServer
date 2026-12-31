@@ -2,24 +2,80 @@ param([switch]$Unregister, [switch]$Machine)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $base = if ($Machine) { 'HKLM:\SOFTWARE\Classes' } else { 'HKCU:\Software\Classes' }
+$hive = if ($Machine) { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
+$hiveRoot = if ($Machine) { 'SOFTWARE\Classes' } else { 'Software\Classes' }
 $clsid = '{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}'
 $handler = '{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}'
 $cat = '{89BCB740-6119-101A-BCB7-00DD010655AF}'
 $exe = "`"$root\out\DrawioOleServer.exe`""
+$backupDir = Join-Path $env:LOCALAPPDATA 'DrawioOleServerAssoc'
+$backupName = if ($Machine) { 'drawio-assoc-machine.json' } else { 'drawio-assoc-user.json' }
+$backup = Join-Path $backupDir $backupName
+
+function Set-Reg([string]$sub, [string]$name, [string]$value) {
+  $k = $hive.CreateSubKey((Join-Path $hiveRoot $sub))
+  try {
+    if ($name -eq '(default)') { $k.SetValue('', $value, [Microsoft.Win32.RegistryValueKind]::String) }
+    else { $k.SetValue($name, $value, [Microsoft.Win32.RegistryValueKind]::String) }
+  } finally { $k.Close() }
+}
+
+function Backup-DrawioAssoc {
+  if (Test-Path $backup) { return }
+  $keyPath = Join-Path $hiveRoot '.drawio'
+  $k = $hive.OpenSubKey($keyPath)
+  $state = [ordered]@{ existed = ($null -ne $k); default = $null; persistentHandler = $null }
+  if ($null -ne $k) {
+    $state.default = $k.GetValue('', $null)
+    $state.persistentHandler = $k.GetValue('PersistentHandler', $null)
+    $k.Close()
+  }
+  New-Item -ItemType Directory -Force $backupDir | Out-Null
+  ($state | ConvertTo-Json -Compress) | Set-Content -Path $backup -Encoding ASCII
+}
+
+function Restore-DrawioAssoc {
+  $keyPath = Join-Path $hiveRoot '.drawio'
+  if (-not (Test-Path $backup)) {
+    # No backup: remove only values owned by this server, never the whole .drawio key.
+    $k = $hive.OpenSubKey($keyPath, $true)
+    if ($null -ne $k) {
+      if ($k.GetValue('PersistentHandler', $null) -eq $handler) { $k.DeleteValue('PersistentHandler', $false) }
+      if ($k.GetValue('', $null) -eq 'DrawioOle.Document') {
+        $subCount = @($k.GetSubKeyNames()).Count
+        $otherValues = @($k.GetValueNames()) | Where-Object { $_ -ne '' }
+        $k.Close()
+        if ($subCount -eq 0 -and $otherValues.Count -eq 0) {
+          try { $hive.DeleteSubKey($keyPath, $false) } catch { }
+        } else {
+          $k2 = $hive.OpenSubKey($keyPath, $true)
+          if ($null -ne $k2) { $k2.DeleteValue('', $false); $k2.Close() }
+        }
+      } else { $k.Close() }
+    }
+    return
+  }
+  $state = Get-Content $backup -Raw | ConvertFrom-Json
+  if (-not $state.existed) {
+    try { $hive.DeleteSubKey($keyPath, $false) } catch { }
+    return
+  }
+  $k = $hive.CreateSubKey($keyPath)
+  try {
+    if ($null -eq $state.default) { $k.DeleteValue('', $false) }
+    else { $k.SetValue('', [string]$state.default, [Microsoft.Win32.RegistryValueKind]::String) }
+    if ($null -eq $state.persistentHandler) { $k.DeleteValue('PersistentHandler', $false) }
+    else { $k.SetValue('PersistentHandler', [string]$state.persistentHandler, [Microsoft.Win32.RegistryValueKind]::String) }
+  } finally { $k.Close() }
+}
+
 if ($Unregister) {
   Remove-Item "$base\CLSID\$clsid" -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item "$base\DrawioOle.Document" -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item "$base\CLSID\$handler" -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item "$base\.drawio" -Recurse -Force -ErrorAction SilentlyContinue
+  Restore-DrawioAssoc
 } else {
-  $hive = if ($Machine) { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
-  $hiveRoot = if ($Machine) { 'SOFTWARE\Classes' } else { 'Software\Classes' }
-  function Set-Reg([string]$sub, [string]$name, [string]$value) {
-    $k = $hive.CreateSubKey((Join-Path $hiveRoot $sub))
-    if ($name -eq '(default)') { $k.SetValue('', $value, [Microsoft.Win32.RegistryValueKind]::String) }
-    else { $k.SetValue($name, $value, [Microsoft.Win32.RegistryValueKind]::String) }
-    $k.Close()
-  }
+  Backup-DrawioAssoc
   Set-Reg "CLSID\$clsid" '(default)' 'Draw.io Diagram'
   Set-Reg "CLSID\$clsid\LocalServer32" '(default)' $exe
   Set-Reg "CLSID\$clsid\InprocHandler32" '(default)' 'ole32.dll'

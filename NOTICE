@@ -13,11 +13,14 @@ draw.io OLE Server — Third-Party Notices
    Source: https://github.com/svg-net/SVG (v3.4.8).
 
 3. ExCSS (ExCSS.dll)
-   Licensed under the MIT License. Source: https://github.com/TylerBrinks/ExCSS.
+   Licensed under the MIT License (see LICENSE-MIT.txt).
+   Source: https://github.com/TylerBrinks/ExCSS.
 
 4. System.Memory, System.Runtime.CompilerServices.Unsafe, and System.Numerics.Vectors
    Copyright (c) .NET Foundation and Contributors.
-   Licensed under the MIT License.
+   Licensed under the MIT License (see LICENSE-MIT.txt).
 
 5. Microsoft.Web.WebView2.Core.dll / WebView2Loader.dll
    Copyright (c) Microsoft Corporation. Used with the WebView2 Evergreen Runtime.
+   The WebView2 runtime and its components are governed by the Microsoft Edge
+   WebView2 Runtime License Terms; the runtime itself is not redistributed here.

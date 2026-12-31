@@ -1,7 +1,8 @@
 param([string]$File)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-if (-not $File) { $File = (Get-ChildItem (Join-Path $root '*.drawio') | Select-Object -First 1).FullName }
+. (Join-Path $root 'scripts\_sample.ps1')
+if (-not $File) { $File = Get-SampleDiagram $root }
 $out = Join-Path $root 'out'
 $target = Join-Path $out 'realfile.pptx'
 Remove-Item $target -ErrorAction SilentlyContinue

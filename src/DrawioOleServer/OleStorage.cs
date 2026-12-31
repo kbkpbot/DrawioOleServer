@@ -71,6 +71,11 @@ namespace DrawioOleServer
 
         public static byte[] Serialize(string diagramXml, byte[] previewPng, byte[] previewEmf, Native.SIZE extentHimetric)
         {
+            return Serialize(diagramXml, previewPng, previewEmf, extentHimetric, DateTime.UtcNow);
+        }
+
+        public static byte[] Serialize(string diagramXml, byte[] previewPng, byte[] previewEmf, Native.SIZE extentHimetric, DateTime modifiedUtc)
+        {
             byte[] xmlBytes = string.IsNullOrEmpty(diagramXml) ? new byte[0] : Encoding.UTF8.GetBytes(diagramXml);
             byte[] deflated = Deflate(xmlBytes);
             bool useDeflate = deflated.Length < xmlBytes.Length;
@@ -87,7 +92,7 @@ namespace DrawioOleServer
                 byte[] emf = previewEmf ?? new byte[0];
                 bw.Write((int)emf.Length); bw.Write(emf);
                 bw.Write((int)extentHimetric.cx); bw.Write((int)extentHimetric.cy);
-                bw.Write(DateTime.UtcNow.Ticks);
+                bw.Write(modifiedUtc.ToUniversalTime().Ticks);
                 bw.Flush();
                 return ms.ToArray();
             }
@@ -126,7 +131,7 @@ namespace DrawioOleServer
         public static void SaveTo(IStorage stg, DiagramData data)
         {
             if (stg == null) throw new ArgumentNullException("stg");
-            byte[] blob = Serialize(data.Xml, data.PreviewPng, data.PreviewEmf, data.ExtentHimetric);
+            byte[] blob = Serialize(data.Xml, data.PreviewPng, data.PreviewEmf, data.ExtentHimetric, data.ModifiedUtc);
             byte[] xmlBytes = Encoding.UTF8.GetBytes(data.Xml ?? "");
             WriteStream(stg, "DiagramXml", xmlBytes);
             WriteStream(stg, "PreviewPng", data.PreviewPng ?? new byte[0]);
@@ -143,6 +148,7 @@ namespace DrawioOleServer
             {
                 try { return Deserialize(blob); }
                 catch (InvalidDataException) { }
+                catch (EndOfStreamException) { }
             }
             byte[] xmlBytes = TryReadStream(stg, "DiagramXml");
             return new DiagramData {

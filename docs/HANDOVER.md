@@ -1,7 +1,7 @@
 # draw.io OLE 服务器 — 交接文档
 
 > 面向接手本项目的智能体。目标是用最少时间理解现状、避免重踩已解决的坑、并能安全继续开发。
-> 最后更新：2026-12-30（master `17e40a2`）
+> 最后更新：2026-12-31（master `8372747` + 审核整改）
 
 ## 1. 项目目标与当前状态
 
@@ -27,7 +27,7 @@
 | `scripts/install.ps1` | 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`（`-Machine` 装 Program Files），含许可文本与卸载 |
 | `scripts/acceptance.ps1` | 全量验收入口 |
 | `scripts/test-*.ps1` | 剪贴板/文件、PPT 插入、PPT 激活、真实文件、WPS 插入、SC_CLOSE 关闭、重开、真实鼠标点 X、无服务器查看 |
-| `src/DrawioOleServer/Program.cs` | STA 启动、`CoRegisterClassObject`、`RunOnSta`/`PostSta`、`WaitPumped`、**基于活动时间的空闲退出** |
+| `src/DrawioOleServer/Program.cs` | STA 启动、`CoRegisterClassObject`、`RunOnSta`/`PostSta`、`WaitPumped`、**周期自检 + 活动时间的空闲退出**、带 pid 与轮转的日志 |
 | `src/DrawioOleServer/ComInterfaces.cs` | 全部 COM 接口（严格 SDK v-table 顺序）+ Win32 P/Invoke |
 | `src/DrawioOleServer/ClassFactory.cs` | `IClassFactory`、活跃对象计数 |
 | `src/DrawioOleServer/OleObject.cs` | `IOleObject`/`IPersistStorage`/`IPersistFile`/`IViewObject2`/`IDataObject`/就地接口最小桩、枚举器 |
@@ -38,7 +38,8 @@
 | `src/DrawioOleServer/EditorWindow.cs` | 独立编辑窗口（静态 WndProc + `hWnd→实例` 映射、owned 顶层窗口、瞬时置顶、共享 WebView2 Environment） |
 | `src/DrawioOleServer/EmbedBridge.cs` | `embed=1&proto=json` shim 与消息处理（init/load/save/export/exit） |
 | `tests/*.cs` | 6+1 个测试套件：`ComContract`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`RealFileTests` |
-| `LICENSE-Apache-2.0.txt`、`LICENSE-MS-PL.txt`、`NOTICE` | 第三方许可与署名 |
+| `LICENSE-Apache-2.0.txt`、`LICENSE-MS-PL.txt`、`LICENSE-MIT.txt`、`NOTICE` | 第三方许可与署名 |
+| `scripts/_sample.ps1` / `verify-offline.ps1` | 确定性样本选择 / 离线配置与许可文件校验 |
 
 ## 3. 关键决策与不可破坏的约束
 
@@ -53,12 +54,15 @@
 - OLE 调用落在 **MTA RPC 线程**；WebView2 与所有窗口操作必须在 **STA 主线程**，经 `Program.RunOnSta(Action)` 封送；`RunOnSta` 在已处于 STA 线程时直接执行，避免自锁。
 - 窗口类 `DrawioOleEditor` 的 WndProc **必须是静态回调**，通过 `s_byHwnd` 把消息路由到对应 `EditorWindow` 实例。曾因把委托绑定到首个实例，导致关闭时删错 `s_windows` 映射、留下失效 `existing` 条目，第二次双击打不开。
 - 编辑窗口是**容器拥有的顶层窗口**（owner 为 `DoVerb` 的 `hwndParent`，校验为可见顶层窗口，否则无 owner），加瞬时 `HWND_TOPMOST → HWND_NOTOPMOST` 与 `SetForegroundWindow`。**不要常驻 TOPMOST**（会压住 WPS 对话框导致 COM 卡死）。
-- `WM_CLOSE` 交 `DefWindowProc` 处理；清理放在 `WM_DESTROY`：**绝不要在其中同步调用 `IOleClientSite::SaveObject()`**（反向重入 WPS UI 线程会死锁约 15 秒，X 看似无响应）。WebView2 Controller 用 `Program.PostSta` 异步释放。
+- `WM_CLOSE` 交 `DefWindowProc` 处理；清理放在 `WM_DESTROY`：**绝不要在其中同步调用 `IOleClientSite::SaveObject()`**（反向重入 WPS UI 线程会死锁约 15 秒，X 看似无响应）。WebView2 Controller 用 `Program.PostSta` 异步释放，但 `WM_DESTROY` 只把待关 Controller 放进 `s_pendingClose` 队列；下一次 `EditorWindow.Create()` 在新建 Controller 前先 `DrainPendingControllers()` 同步排空，避免旧 Controller 尚未 Close 就创建新 Controller 导致 `0x80070578`（关闭后重开失败）。
+- 任何初始化失败**只写日志、不弹 MessageBox**（弹窗会在 COM 激活与自动化测试中挂起进程）；`EditorWindow.Open` 失败时清理临时窗口并返回 `false`，`DoVerb` 返回 `E_FAIL`；`RunTests` 捕获套件异常并确保退出。
 - WebView2 `AreDefaultScriptDialogsEnabled = false` 防止 `beforeunload` JS 对话框阻塞关闭；`IsVisible = true` 且窗口创建在 `ShowWindow` 之后（否则 Chromium 子窗口隐藏）。
 - 每个服务器进程使用**独立的 WebView2 user-data 目录**（`drawio-ole-server-wv2-<pid>`）；共享目录会在新旧进程重叠时触发 Chromium profile 锁。
 
 ### 3.3 服务器 lifetime
-- **基于最后活动时间的 30 秒空闲退出**（`Program.IdleExitMs`）：任何 OLE 入口刷新 `s_lastActivityTicks` 并重置定时器；无锁、无编辑窗口且空闲满 30 秒才退出；处理退出消息前二次校验 `ShouldQuitNow()` 消除竞态。
+- **单一 5 秒周期定时器轮询 + 30 秒空闲退出**（`Program.IdleExitMs`）：任何 OLE 入口调用 `NoteActivity()` 仅刷新 `s_lastActivityTicks`，不取消定时器；`CoInitialize` 后由 `InitStaPump()` 启动周期检查，无锁、无编辑窗口且空闲满 30 秒才退出；处理退出消息前二次校验 `ShouldQuitNow()` 消除竞态。
+- 早期实现用一次性 `Timer`，`NoteActivity()` 会取消它，若最后一次活动来自 `GetData/Draw` 等入口且容器不调 `Close`，定时器不再重建而遗留孤儿进程；现改为周期轮询彻底消除该缺口。
+- `RunOnSta` 的 `GCHandle` 与等待事件在 `PostMessage` 成功后由 STA 回调统一释放；主线程超时不得释放，避免队列消息访问已释放句柄。
 - 不要退回依赖 `IOleObject::Close` 的引用计数——Office/WPS 关闭文档时通常不调用 `Close`，会导致服务器永不退出。
 
 ### 3.4 预览与格式（关键取舍）
@@ -97,6 +101,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
 
 构建环境：Windows、VS 2022 Community（Roslyn `csc.exe`）、.NET Framework 4.8 运行时（4.7.2 引用程序集）、Windows SDK 10.0.26100、WebView2 Evergreen Runtime。**所有 `.ps1` 必须纯 ASCII**（Windows PowerShell 5.1 以 ANSI 读取无 BOM UTF-8，中文注释会吞掉下一行赋值）。
 
+2026-12-31 审核整改要点：
+- `setup-dependencies.ps1` 解包后自动把 `webapp/js/PreConfig.js` 的 `EXPORT_URL`/`PLANT_URL` 占位符置 `null`，并对 5 个 NuGet DLL 做固定 SHA256 校验；`scripts/verify-offline.ps1` 校验离线配置与许可文件，已纳入全量验收。
+- `register.ps1` 首次注册前把 `.drawio` 原关联备份到 `%LOCALAPPDATA%\DrawioOleServerAssoc\drawio-assoc-{user,machine}.json`，反注册/卸载按备份恢复，不再删除整个 `.drawio` 键；`install.ps1` 复用 `register.ps1`，消除重复注册表逻辑；`acceptance.ps1` 用 `try/finally` 恢复验收前的注册状态。
+- 服务端日志改到 `%LOCALAPPDATA%\DrawioOleServer\drawio-ole-server.log`，行首含 `[pid:tid]`、2 MB 轮转、进程内加锁；`test-ppt-edit.ps1` 仅校验本次新增且匹配本次存活 pid 的日志，避免旧日志假阳性。
+- `scripts/_sample.ps1` 统一优选文件名仅含一个点的 `.drawio` 样本（规避 WPS 多点号文件名缺陷）；多项验收脚本去掉硬编码 `E:\OLE` 并补齐弱断言。
+
 ## 5. 验收基线
 
 - `scripts/acceptance.ps1` → `ACCEPTANCE PASS`：
@@ -105,6 +115,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
   - `OLEIVERB_SHOW` 不弹窗，`SC_CLOSE` 与真实鼠标点 X 关闭编辑器，关闭后二次双击重开
   - 反注册后可打开已保存 pptx 且 OLE 形状与 EMF 正常
 - 关键提交：`977f3bd`（隐藏渲染）、`58bf5f8`（预览图层/圆角/图标/关闭）、`bb65ee0`（静态 WndProc/延迟退出/独立 profile/owned 窗口）、`17e40a2`（基于活动时间的空闲退出）。
+- 2026-12-31 审核整改：周期空闲退出定时器、`RunOnSta` 句柄竞态、`.drawio` 关联备份恢复、离线 URL 置空与依赖哈希、日志与验收可信度、COM `Advise`/`Clone`/`Draw` 规范、MIT 许可全文、WebView2 Controller 排空与无弹窗错误处理；已完成编译与 `DrawioOleServer.Tests.exe all` 全套件（`ALL PASS`），全量 Office/WPS 验收与 Word 人工验证仍待执行。
 
 ## 6. 已知限制与待办
 
@@ -113,7 +124,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
 3. **32 位 Office**：目前仅 x64；如需支持需增编 x86 并按 Office 位数安装。
 4. **安装包与签名**：目前是脚本部署，无 MSI/签名；如需企业分发需补。
 5. **临时 profile 目录**：`%TEMP%\drawio-ole-server-wv2-<pid>` 未在退出时删除；若长期运行可在安装/卸载脚本中清理陈旧目录。
-6. **延迟的 Minor 项**（见 `docs/acceptance-notes.md`）：初始 Bounds 用外窗尺寸、PreviewTests 未校验字形记录、日志路径依赖 `%LOCALAPPDATA%\Temp\opencode`、测试输出重复 OK 行、`Serialize` 写 `UtcNow`、注册脚本有重复逻辑。
+6. **延迟的 Minor 项**（见 `docs/acceptance-notes.md`）：初始 Bounds 用外窗尺寸、PreviewTests 未校验字形记录、WMF 回退保真、32 位 Office 与安装包/签名。前述日志路径、重复 OK 行、`Serialize` 写 `UtcNow`、注册脚本重复逻辑均已在 2026-12-31 整改中修复。
 
 ## 7. 接手建议
 

@@ -33,11 +33,12 @@ try {
   Write-Host "After X close IsWindow=$([ReopenW]::IsWindow($h1)) pid(s)=$((Get-Process DrawioOleServer -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
 
   Write-Host "2nd Activate..."
+  $activateErr = ''
   try { $shape.OLEFormat.Activate(); Write-Host '2nd Activate returned' }
-  catch { Write-Host "2nd Activate ERR: $($_.Exception.Message)" }
+  catch { $activateErr = $_.Exception.Message; Write-Host "2nd Activate ERR: $activateErr" }
   Start-Sleep -Seconds 5
   $h2 = [ReopenW]::Find()
   Write-Host "2nd HWND=$h2 pid(s)=$((Get-Process DrawioOleServer -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
-  if ($h2 -eq [IntPtr]::Zero) { throw 'Second editor did not open' }
+  if ($h2 -eq [IntPtr]::Zero) { throw "Second editor did not open ($activateErr)" }
   $pres.Close()
 } finally { $ppt.Quit() }

@@ -1,4 +1,6 @@
 $ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $root 'scripts\_sample.ps1')
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
 public class ReopenWPSW {
@@ -16,7 +18,7 @@ public class ReopenWPSW {
   }
 }
 '@
-$f = (Get-ChildItem 'E:\OLE' -Filter '*.drawio' | Select-Object -First 1).FullName
+$f = Get-SampleDiagram $root
 $wpp = New-Object -ComObject KWPP.Application
 $wpp.Visible = -1
 try {
@@ -35,11 +37,12 @@ try {
   Write-Host "After X IsWindow=$([ReopenWPSW]::IsWindow($h1))"
 
   Write-Host "2nd Activate..."
+  $activateErr = ''
   try { $shape.OLEFormat.Activate(); Write-Host '2nd Activate returned' }
-  catch { Write-Host "2nd Activate ERR: $($_.Exception.Message)" }
+  catch { $activateErr = $_.Exception.Message; Write-Host "2nd Activate ERR: $activateErr" }
   Start-Sleep -Seconds 5
   $h2 = [ReopenWPSW]::Find()
   Write-Host "2nd HWND=$h2"
-  if ($h2 -eq [IntPtr]::Zero) { throw 'Second editor did not open' }
+  if ($h2 -eq [IntPtr]::Zero) { throw "Second editor did not open ($activateErr)" }
   $pres.Close()
 } finally { $wpp.Quit() }

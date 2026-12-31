@@ -62,14 +62,13 @@ namespace DrawioOleServer
         }
 
         public const int IdleExitMs = 30000;
+        const int IdleCheckMs = 5000;
         static Timer s_quitTimer;
         static long s_lastActivityTicks = DateTime.UtcNow.Ticks;
 
         public static void NoteActivity()
         {
             Interlocked.Exchange(ref s_lastActivityTicks, DateTime.UtcNow.Ticks);
-            Timer t = Interlocked.Exchange(ref s_quitTimer, null);
-            if (t != null) t.Dispose();
         }
 
         public static bool ShouldQuitNow()
@@ -87,22 +86,12 @@ namespace DrawioOleServer
         public static void CheckExitNow()
         {
             if (Volatile.Read(ref s_staThreadId) < 0 || s_staPumpHwnd == IntPtr.Zero) return;
-            if (Volatile.Read(ref s_lockCount) != 0 || EditorWindow.ActiveWindowCount != 0)
-            {
-                NoteActivity();
-                return;
-            }
             // Idle-based delayed exit: containers may release object references without calling
             // IOleObject::Close, so refcounts alone cannot detect when the server is unused.
-            // Any COM call refreshes s_lastActivityTicks and cancels the timer.
-            if (Volatile.Read(ref s_quitTimer) == null)
-            {
-                Timer t = new Timer(_ => {
-                    if (ShouldQuitNow())
-                        Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, new IntPtr(-1));
-                }, null, IdleExitMs, Timeout.Infinite);
-                if (Interlocked.CompareExchange(ref s_quitTimer, t, null) != null) t.Dispose();
-            }
+            // A single periodic timer polls ShouldQuitNow; NoteActivity only refreshes the
+            // activity timestamp and never cancels the timer, so no exit check can be lost.
+            if (Volatile.Read(ref s_lockCount) != 0 || EditorWindow.ActiveWindowCount != 0)
+                NoteActivity();
         }
 
         static void InitStaPump()
@@ -115,6 +104,10 @@ namespace DrawioOleServer
             Native.RegisterClass(ref wc);
             s_staPumpHwnd = Native.CreateWindowEx(0, STA_PUMP_CLASS, "StaPump", 0,
                 0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+            s_quitTimer = new Timer(_ => {
+                if (ShouldQuitNow())
+                    Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, new IntPtr(-1));
+            }, null, IdleCheckMs, IdleCheckMs);
         }
 
         static IntPtr StaPumpWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -130,10 +123,13 @@ namespace DrawioOleServer
                 }
                 GCHandle h = GCHandle.FromIntPtr(lParam);
                 var state = (Tuple<Action, ManualResetEventSlim>)h.Target;
-                h.Free();
-                try { state.Item1(); }
-                catch (Exception ex) { Log.Write("STA action exception: " + ex); }
-                finally { if (state.Item2 != null) state.Item2.Set(); }
+                try
+                {
+                    try { state.Item1(); }
+                    catch (Exception ex) { Log.Write("STA action exception: " + ex); }
+                    finally { if (state.Item2 != null) state.Item2.Set(); }
+                }
+                finally { h.Free(); }
                 return IntPtr.Zero;
             }
             return Native.DefWindowProc(hWnd, msg, wParam, lParam);
@@ -152,17 +148,17 @@ namespace DrawioOleServer
             if (s_staThreadId == -1 && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA) { action(); return; }
             if (s_staPumpHwnd == IntPtr.Zero) throw new InvalidOperationException("STA pump not initialized");
             if (Thread.CurrentThread.ManagedThreadId == s_staThreadId) { action(); return; }
-            using (var done = new ManualResetEventSlim(false))
+            // The STA callback owns both the GCHandle and the wait event once PostMessage
+            // succeeds. A timed-out caller must not free them while the message is still queued.
+            var done = new ManualResetEventSlim(false);
+            GCHandle h = GCHandle.Alloc(Tuple.Create(action, done));
+            if (!Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, GCHandle.ToIntPtr(h)))
             {
-                GCHandle h = GCHandle.Alloc(Tuple.Create(action, done));
-                try
-                {
-                    if (!Native.PostMessage(s_staPumpHwnd, Native.WM_RUN_ON_STA, IntPtr.Zero, GCHandle.ToIntPtr(h)))
-                        throw new InvalidOperationException("PostMessage to STA pump failed");
-                    if (!done.Wait(TimeSpan.FromSeconds(60))) throw new TimeoutException("STA action timed out");
-                }
-                finally { if (h.IsAllocated) h.Free(); }
+                h.Free();
+                done.Dispose();
+                throw new InvalidOperationException("PostMessage to STA pump failed");
             }
+            if (!done.Wait(TimeSpan.FromSeconds(60))) throw new TimeoutException("STA action timed out");
         }
 
         [STAThread]
@@ -178,9 +174,7 @@ namespace DrawioOleServer
             }
             catch (Exception ex)
             {
-                Log.Write("Startup self-check failed: " + ex);
-                System.Windows.Forms.MessageBox.Show(ex.Message, "Draw.io OLE Server",
-                    System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
+                Log.Write("Startup self-check failed (install Microsoft Edge WebView2 Evergreen Runtime if missing): " + ex);
                 return 1;
             }
             try
@@ -217,13 +211,30 @@ namespace DrawioOleServer
 
     static class Log
     {
+        const long MaxLogBytes = 2 * 1024 * 1024;
+        static readonly object s_lock = new object();
         public static readonly string Path = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            @"Temp\opencode\drawio-ole-server.log");
+            @"DrawioOleServer\drawio-ole-server.log");
         public static void Write(string text)
         {
-            try { System.IO.File.AppendAllText(Path, DateTime.Now.ToString("HH:mm:ss.fff") + " ["
-                + Thread.CurrentThread.ManagedThreadId + "] " + text + "\r\n"); }
+            try
+            {
+                lock (s_lock)
+                {
+                    string dir = System.IO.Path.GetDirectoryName(Path);
+                    if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
+                    if (System.IO.File.Exists(Path) && new System.IO.FileInfo(Path).Length > MaxLogBytes)
+                    {
+                        string rotated = Path + ".1";
+                        if (System.IO.File.Exists(rotated)) System.IO.File.Delete(rotated);
+                        System.IO.File.Move(Path, rotated);
+                    }
+                    System.IO.File.AppendAllText(Path, DateTime.Now.ToString("HH:mm:ss.fff") + " ["
+                        + System.Diagnostics.Process.GetCurrentProcess().Id + ":"
+                        + Thread.CurrentThread.ManagedThreadId + "] " + text + "\r\n");
+                }
+            }
             catch { }
         }
     }

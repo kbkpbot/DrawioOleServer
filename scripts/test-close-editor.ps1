@@ -36,5 +36,6 @@ try {
     Start-Sleep -Seconds 4
     Write-Host "After WM_CLOSE IsWindow=$([WinClose]::IsWindow($hwnd))"
   }
+  if ([WinClose]::IsWindow($hwnd)) { throw 'Editor window did not close on SC_CLOSE/WM_CLOSE' }
   $pres.Close()
 } finally { $ppt.Quit() }

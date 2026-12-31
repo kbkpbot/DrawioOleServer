@@ -13,12 +13,13 @@ static class StorageTests
             ExtentHimetric = new Native.SIZE { cx = 10000, cy = 6000 },
             ModifiedUtc = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc)
         };
-        byte[] bytes = OleStorage.Serialize(data.Xml, data.PreviewPng, data.PreviewEmf, data.ExtentHimetric);
+        byte[] bytes = OleStorage.Serialize(data.Xml, data.PreviewPng, data.PreviewEmf, data.ExtentHimetric, data.ModifiedUtc);
         var back = OleStorage.Deserialize(bytes);
         RunTests.Assert(back.Xml == data.Xml, "Xml roundtrip");
         RunTests.Assert(back.PreviewPng.SequenceEqual(data.PreviewPng), "Png roundtrip");
         RunTests.Assert(back.PreviewEmf.SequenceEqual(data.PreviewEmf), "Emf roundtrip");
         RunTests.Assert(back.ExtentHimetric.cx == 10000 && back.ExtentHimetric.cy == 6000, "Extent roundtrip");
+        RunTests.Assert(back.ModifiedUtc == data.ModifiedUtc, "ModifiedUtc roundtrip");
         Console.WriteLine("  OK serialize/deserialize");
         RunTests.Assert(OleStorage.DefaultDiagramXml.Contains("<mxGraphModel"), "DefaultDiagramXml");
         return 0;

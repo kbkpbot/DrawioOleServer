@@ -29,9 +29,18 @@ static class RunTests
             object[] param = m.GetParameters().Length == 1
                 ? new object[] { args.Length > 1 ? args[1] : null }
                 : null;
-            int rc = (int)m.Invoke(null, param);
-            Console.WriteLine((rc == 0 ? "PASS " : "FAIL ") + name);
-            failed += rc;
+            try
+            {
+                int rc = (int)m.Invoke(null, param);
+                Console.WriteLine((rc == 0 ? "PASS " : "FAIL ") + name);
+                failed += rc;
+            }
+            catch (Exception ex)
+            {
+                Exception inner = ex.InnerException ?? ex;
+                Console.WriteLine("FAIL " + name + ": " + inner);
+                failed++;
+            }
         }
         DrawioOleServer.PreviewRenderer.Shutdown();
         DrawioOleServer.EditorWindow.Shutdown();

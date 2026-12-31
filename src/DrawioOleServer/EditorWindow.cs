@@ -22,6 +22,7 @@ namespace DrawioOleServer
 
         static readonly Dictionary<DrawioOleObject, EditorWindow> s_windows = new Dictionary<DrawioOleObject, EditorWindow>();
         static readonly Dictionary<IntPtr, EditorWindow> s_byHwnd = new Dictionary<IntPtr, EditorWindow>();
+        static readonly List<CoreWebView2Controller> s_pendingClose = new List<CoreWebView2Controller>();
         static Program.WndProcDelegate s_wndProc;
         static bool s_classRegistered;
         static System.Drawing.Icon s_icon;
@@ -50,7 +51,34 @@ namespace DrawioOleServer
         {
             lock (s_windows) s_windows.Clear();
             lock (s_byHwnd) s_byHwnd.Clear();
+            lock (s_pendingClose) s_pendingClose.Clear();
             s_env = null;
+        }
+
+        // WM_DESTROY must not close the WebView2 controller synchronously (reentrancy),
+        // but a subsequent editor reopen must not create a new controller before the
+        // previous one is gone (otherwise WebView2 returns 0x80070578).
+        static void QueueControllerClose(CoreWebView2Controller controller)
+        {
+            if (controller == null) return;
+            lock (s_pendingClose) s_pendingClose.Add(controller);
+            Program.PostSta(DrainPendingControllers);
+        }
+
+        static void DrainPendingControllers()
+        {
+            CoreWebView2Controller[] list;
+            lock (s_pendingClose)
+            {
+                if (s_pendingClose.Count == 0) return;
+                list = s_pendingClose.ToArray();
+                s_pendingClose.Clear();
+            }
+            foreach (CoreWebView2Controller c in list)
+            {
+                try { c.Close(); }
+                catch (Exception ex) { Program.LogWrite("Controller.Close failed: " + ex.Message); }
+            }
         }
 
         internal static CoreWebView2Environment SharedEnvironment
@@ -72,8 +100,9 @@ namespace DrawioOleServer
 
         EditorWindow(DrawioOleObject owner, IntPtr ownerHwnd) { m_owner = owner; m_ownerHwnd = ownerHwnd; }
 
-        public static void Open(DrawioOleObject owner, IntPtr ownerHwnd)
+        public static bool Open(DrawioOleObject owner, IntPtr ownerHwnd)
         {
+            bool opened = false;
             Program.RunOnSta(() =>
             {
                 EditorWindow existing;
@@ -82,18 +111,35 @@ namespace DrawioOleServer
                 {
                     Native.ShowWindow(existing.m_hwnd, 9);
                     BringToFront(existing.m_hwnd);
+                    opened = true;
                     return;
                 }
                 Program.LogWrite("EditorWindow.Open creating new window, owner=" + owner.GetHashCode());
                 EditorWindow w = new EditorWindow(owner, ownerHwnd);
-                w.Create();
+                try
+                {
+                    w.Create();
+                }
+                catch (Exception ex)
+                {
+                    Program.LogWrite("EditorWindow.Create failed: " + ex);
+                    if (w.m_hwnd != IntPtr.Zero)
+                    {
+                        lock (s_byHwnd) s_byHwnd.Remove(w.m_hwnd);
+                        Native.DestroyWindow(w.m_hwnd);
+                        w.m_hwnd = IntPtr.Zero;
+                    }
+                    return;
+                }
                 lock (s_windows)
                 {
                     s_windows.Remove(owner);
                     s_windows[owner] = w;
                 }
                 Program.LogWrite("Editor window opened hwnd=" + w.m_hwnd);
+                opened = true;
             });
+            return opened;
         }
 
         public static void CloseIfOwner(DrawioOleObject owner)
@@ -143,6 +189,7 @@ namespace DrawioOleServer
                 Native.SendMessage(m_hwnd, 0x0080 /*WM_SETICON*/, new IntPtr(0 /*ICON_SMALL*/), s_icon.Handle);
             }
             Native.ShowWindow(m_hwnd, 9);
+            DrainPendingControllers();
             InitWebView2(1100, 720);
             BringToFront(m_hwnd);
         }
@@ -198,10 +245,7 @@ namespace DrawioOleServer
             }
             catch (Exception ex)
             {
-                Program.LogWrite("WebView2 initialization failed: " + ex);
-                System.Windows.Forms.MessageBox.Show(
-                    "无法初始化 WebView2 编辑器组件，请安装 Microsoft Edge WebView2 Evergreen Runtime。\n" + ex.Message,
-                    "Draw.io OLE Server", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
+                Program.LogWrite("WebView2 initialization failed (install Microsoft Edge WebView2 Evergreen Runtime if missing): " + ex);
                 throw;
             }
         }
@@ -246,11 +290,7 @@ namespace DrawioOleServer
                     Native.SetForegroundWindow(m_ownerHwnd);
                 CoreWebView2Controller controller = m_controller;
                 m_controller = null;
-                if (controller != null)
-                {
-                    CoreWebView2Controller captured = controller;
-                    Program.PostSta(() => { try { captured.Close(); } catch { } });
-                }
+                QueueControllerClose(controller);
                 Program.CheckExitNow();
                 return IntPtr.Zero;
             }

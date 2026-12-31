@@ -1,4 +1,6 @@
 $ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $root 'scripts\_sample.ps1')
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
 public class XClick {
@@ -31,7 +33,7 @@ public class XClick {
   }
 }
 '@
-$f = (Get-ChildItem 'E:\OLE' -Filter '*.drawio' | Select-Object -First 1).FullName
+$f = Get-SampleDiagram $root
 $wpp = New-Object -ComObject KWPP.Application
 $wpp.Visible = -1
 try {
@@ -43,15 +45,18 @@ try {
   Start-Sleep -Seconds 4
   $h1 = [XClick]::Find()
   Write-Host "1st HWND=$h1"
+  if ($h1 -eq [IntPtr]::Zero) { throw 'First editor did not open' }
   [XClick]::ClickX($h1)
   for ($i=0; $i -lt 50 -and [XClick]::IsWindow($h1); $i++) { Start-Sleep -Milliseconds 200 }
   if ([XClick]::IsWindow($h1)) { [XClick]::ClickX($h1); Start-Sleep -Seconds 2 }
   Write-Host "After real X click IsWindow=$([XClick]::IsWindow($h1))"
   if ([XClick]::IsWindow($h1)) { throw 'Editor did not close on real X click' }
   Write-Host "2nd Activate..."
-  try { $shape.OLEFormat.Activate() } catch { Write-Host "ERR $($_.Exception.Message)" }
+  $activateErr = ''
+  try { $shape.OLEFormat.Activate() } catch { $activateErr = $_.Exception.Message; Write-Host "ERR $activateErr" }
   Start-Sleep -Seconds 4
   $h2 = [XClick]::Find()
   Write-Host "2nd HWND=$h2"
+  if ($h2 -eq [IntPtr]::Zero) { throw "Second editor did not open ($activateErr)" }
   $pres.Close()
 } finally { $wpp.Quit() }

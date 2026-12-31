@@ -80,7 +80,6 @@ static class PersistFileTests
             Console.WriteLine("  SKIP OleSetClipboard/OleGetClipboard (CLIPBRD_E_CANT_OPEN in this session)");
         }
         Marshal.ReleaseComObject(dobj);
-        Console.WriteLine("  OK OleSetClipboard/OleGetClipboard");
         return 0;
     }
 }

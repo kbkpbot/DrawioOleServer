@@ -1,7 +1,7 @@
 # draw.io OLE 服务器设计规格
 
 - 日期：2026-12-30
-- 状态：待审阅
+- 状态：已实现（2026-12-31 审核复核并同步实现差异）
 - 依据：`docs/OLE-Drawio-可行性验证报告.md`（第 1–8 节的需求讨论、网络调研与两轮可行性验证）
 
 ## 1. 目标与非目标
@@ -115,8 +115,8 @@
 3. **独立编辑窗口**：
    - 顶层窗口样式 `WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_CLIPSIBLINGS`，`WM_PAINT` 用 `BeginPaint/EndPaint` 清空更新区（不使用 `GetDC` 自绘）。
    - 先 `ShowWindow`，再创建 WebView2 Controller 并显式设置 `controller.IsVisible = true`，`WM_SIZE` 同步 `controller.Bounds`。
-   - 关闭时先 `controller.Close()` 再 `DestroyWindow`。
-   - 进程退出条件：维护全局活跃 `DrawioOleObject` 计数与 `IClassFactory::LockServer` 锁计数；当两者均为 0 且无编辑窗口打开时，调用 `CoRevokeClassObject` 并 `PostQuitMessage`，避免留下孤儿服务器进程。
+   - 关闭时 `WM_CLOSE` 交 `DefWindowProc`，在 `WM_DESTROY` 中清理实例映射并 `PostSta` 异步释放 WebView2 Controller；禁止在 `WM_DESTROY` 中同步调用 `IOleClientSite::SaveObject()`（会与 WPS UI 线程死锁）。
+   - 进程退出条件：单一 5 秒周期定时器轮询 `ShouldQuitNow()`（锁计数为 0、编辑窗口数为 0、最后活动时间距今满 30 秒）；OLE 入口仅刷新活动时间戳，不取消定时器，退出前在 `WM_RUN_ON_STA(-1)` 处理处二次校验以消除竞态；随后 `CoRevokeClassObject` 并 `PostQuitMessage`，避免留下孤儿服务器进程。
 4. **WebView2 依赖**：随安装附带 `WebView2Loader.dll`（匹配 Office 位数）与 `Microsoft.Web.WebView2.Core.dll`；运行时使用系统已安装的 WebView2 Evergreen Runtime，缺失时给出明确错误提示。
 5. **无需 HTTP 服务**：通过 WebView2 的 `CoreWebView2.SetVirtualHostNameToFolderMapping("drawio.ole.local", <webapp 目录>, CoreWebView2HostResourceAccessKind.Allow)` 将虚拟主机名直接映射到解包的 draw.io webapp 文件夹，导航到 `http://drawio.ole.local/index.html?embed=1&proto=json&spin=1&ui=atlas&saveAndExit=1`。这样既有标准 HTTP 源语义（避免 `file://` 下的 "Error loading page"），又不开启任何 TCP 监听端口、不引入防火墙或端口冲突问题；该方案已在第二轮验证中实测跑通完整协议与导出。若未来需要动态生成响应，可改用 WebView2 的 `WebResourceRequested` 在进程内拦截供文件，同样不需要 HTTP 服务。
 
@@ -128,7 +128,7 @@
 | --- | --- |
 | 根存储 CLSID | 通过 `WriteClassStg` 写入本服务器 CLSID |
 | `\2OlePres000` | 遵循 `[MS-OLEDS]` 的 `OLEPresentationStream`，由 Office 依据 `IDataObject`/`IViewObject2` 生成；OOXML 中对应 `media/image*.emf` |
-| `DiagramXml` | draw.io 图的 UTF-8 XML（`<mxfile>` 或 `<mxGraphModel>`），首 8 字节版本头 `DIOLE001` + 4 字节标志 + 压缩标志；支持未压缩与 Deflate 两种 |
+| `DiagramXml` | draw.io 图的 UTF-8 XML（`<mxfile>` 或 `<mxGraphModel>`），无自定义头；带 `DIOLE001` 版本头、压缩标志与全部字段的二进制封装写在 `Meta` 流（支持未压缩与 Deflate） |
 | `PreviewPng` | 最近一次编辑器导出的 PNG（用于快速重建预览与 `xmlpng` 兼容） |
 | `PreviewEmf` | 最近一次生成的 EMF 缓存（供 `IViewObject2::Draw` 与 `CF_ENHMETAFILE` 使用） |
 | `Meta` | 自定义属性：创建/修改时间、编辑器版本、图尺寸（HIMETRIC）、页面索引 |
@@ -159,7 +159,7 @@
   2. 从 `viewBox` 读取宽高，显式设置 `SvgDocument.Width` / `Height`（像素）与 `ViewBox`，避免 SVG.NET 的百分比默认值导致 `ScaleTransform` 无效。
 - 使用 **SVG.NET 3.4.8**（MS-PL 许可）在进程内绘制到 `System.Drawing.Imaging.Metafile`（`EmfType.EmfOnly`，显式矩形边界），`doc.Draw(g, new SizeF(w, h))` 记录 GDI+ 矢量指令；`GetEnhMetaFileBits` 得到 EMF 字节。
 - `CF_METAFILEPICT` 由同一 SVG 渲染器录制到 `CreateMetaFile` 的 WMF DC，或通过 EMF 播放转换；PowerPoint 刷新 `media/image*.emf` 使用此格式。
-- **随包依赖**（均为 DLL，无需用户另装软件）：`Svg.dll`、`ExCSS.dll`（4.2.3）、`System.Memory.dll`（4.0.1.2）、`System.Runtime.CompilerServices.Unsafe.dll`（4.0.4.1）。缺少后两者时 `SvgUnitConverter` 会静默失败、所有几何属性变为 0 并渲染空白，安装器与启动自检必须确保这四个 DLL 同目录存在。
+- **随包依赖**（均为 DLL，无需用户另装软件）：`Svg.dll`、`ExCSS.dll`（4.2.3）、`System.Memory.dll`（4.0.1.2）、`System.Runtime.CompilerServices.Unsafe.dll`（4.0.4.1）、`System.Numerics.Vectors.dll`（4.1.4.0）。缺少 `System.Numerics.Vectors` 或 `Unsafe`/`Memory` 时 `SvgUnitConverter` 会静默失败、所有几何属性变为 0 并渲染空白，安装器与启动自检 `PreviewSelfCheck` 必须确保这五个 DLL 同目录存在。
 - **已验证**：真实 draw.io SVG 经预处理后生成 4412 字节 EMF，回渲检查圆角矩形与 "Hello draw.io OLE" 文字均正确。
 
 ### 6.2 回退路径：PNG-in-EMF
@@ -210,18 +210,18 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 
 ## 8. 安装、安全与分发
 
-- 安装目录包含：`DrawioOleServer.exe`、解包的 `webapp/`（约 72 MB，来自 draw.io Desktop v24.2.5 Apache-2.0）、`WebView2Loader.dll`、`Microsoft.Web.WebView2.Core.dll`、预览转换依赖（`Svg.dll` MS-PL、`ExCSS.dll`、`System.Memory.dll`、`System.Runtime.CompilerServices.Unsafe.dll`）、`LICENSE` 与 `NOTICE` 署名（含 Apache-2.0 与 MS-PL 许可文本）。
-- 注册：安装器写 `HKLM\Software\Classes`；若以普通用户运行，可回退到 `HKCU\Software\Classes`（COM 同样识别）。卸载时按 CLSID 与 ProgID 精确清理。
+- 安装目录包含：`DrawioOleServer.exe`、解包的 `webapp/`（约 72 MB，来自 draw.io Desktop v24.2.5 Apache-2.0）、`WebView2Loader.dll`、`Microsoft.Web.WebView2.Core.dll`、预览转换依赖（`Svg.dll` MS-PL、`ExCSS.dll`、`System.Memory.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`System.Numerics.Vectors.dll`）、`NOTICE` 与 `LICENSE-Apache-2.0.txt` / `LICENSE-MS-PL.txt` / `LICENSE-MIT.txt`。`setup-dependencies.ps1` 对 5 个 NuGet DLL 做固定 SHA256 校验。
+- 注册：安装器写 `HKLM\Software\Classes`；若以普通用户运行，可回退到 `HKCU\Software\Classes`（COM 同样识别）。`register.ps1` 首次注册前备份 `.drawio` 原关联，卸载时按 CLSID 与 ProgID 精确清理并恢复原关联，不删除用户既有文件类型键。
 - 位数：默认 x64；若目标环境存在 32 位 Office，另编译 x86 版本并按 Office 位数安装（进程外 COM 跨位数可通信，但本地服务器与加载的 WebView2Loader 位数需一致）。
 - 虚拟主机名映射只暴露安装目录内的 `webapp` 静态文件，无网络监听端口；编辑器 URL 由本地构造，不接受外部输入。
-- 编辑器不向任何外部域名发起请求（`PreConfig.js` 中 `EXPORT_URL`、`PLANT_URL`、`DRAWIO_BASE_URL` 保持为本地/null，`sync=manual`）；`embed=1` 模式本身隐藏云存储入口与首次存储选择框，如需定制主题或按钮可见性，再通过 `configure=1` 与 `{action:'configure', config}` 注入配置。
+- 编辑器不向任何外部域名发起请求：`setup-dependencies.ps1` 每次解包后自动把 `PreConfig.js` 中的 `EXPORT_URL`、`PLANT_URL` 占位符替换为 `null`（`DRAWIO_BASE_URL` 等本已为 `null`，`sync=manual`），`scripts/verify-offline.ps1` 校验离线配置与许可文件并纳入全量验收；`embed=1` 模式本身隐藏云存储入口与首次存储选择框，如需定制主题或按钮可见性，再通过 `configure=1` 与 `{action:'configure', config}` 注入配置。
 
 ## 9. 错误处理与边界
 
 | 场景 | 处理 |
 | --- | --- |
-| WebView2 运行时缺失 | 弹窗提示安装 Evergreen Runtime，不影响已保存文档的预览显示 |
-| 图 XML 损坏 | `Load` 返回 `S_OK` 但使用空白图 + 错误提示，避免文档无法打开 |
+| WebView2 运行时缺失 | 记日志提示安装 Evergreen Runtime，不弹阻塞式 MessageBox；`DoVerb` 返回 `E_FAIL`，不影响已保存文档的预览显示 |
+| 图 XML 损坏 | `IPersistFile::Load` 返回 `E_FAIL` 并记日志；`IPersistStorage::Load` 在 `Meta` 流损坏时回退到 `DiagramXml`，仍无效则用默认图重建预览，避免文档无法打开 |
 | 超大图（> 10 MB XML） | 以 Deflate 压缩存储；导出 PNG 限制 scale 与像素上限 |
 | 多个对象同时打开编辑窗口 | 每个 `DrawioOleObject` 实例独立窗口与 XML 状态，互不干扰 |
 | Office 异常退出 | 服务器在最后一个对象释放且编辑窗口关闭后自行退出；不留下孤儿进程 |
@@ -234,7 +234,7 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 3. **PowerPoint 集成测试（自动化）**：插入对象 → 校验 `oleObject*.bin` 与 `media/image*.emf` → `DoVerb(PRIMARY)` → 独立窗口出现 → 触发 `save/export` → 保存 pptx → 校验 `media/image*.emf` 字节更新且与导出 SVG/PNG 对应 → 重新打开校验 XML 与预览。
 4. **Word 集成测试**：因本机 Word 自动化 `AddOLEObject` 存在环境阻塞，采用 UI「插入 → 对象」与剪贴板粘贴验证；重点检查内联对象显示、双击弹窗、保存回流与版式缩放。
 5. **无服务器查看验证**：卸载注册后打开已保存的 docx/pptx，确认 EMF 预览正常显示且无「对象无法激活」错误。
-6. **离线与合规验证**：抓包/日志确认无外部网络请求；检查随附许可与署名文件。
+6. **离线与合规验证**：`scripts/verify-offline.ps1` 校验 `PreConfig.js` 外链占位符已置 null、`sync=manual` 与许可文件齐全；建议人工抓包确认无外部网络请求。
 
 ## 11. 实施阶段与未决项
 

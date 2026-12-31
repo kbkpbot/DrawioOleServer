@@ -7,13 +7,13 @@
 | 项目 | 结果 |
 | --- | --- |
 | 依赖准备与构建 | 解包 draw.io webapp v24.2.5；6 个 vendor DLL 版本匹配（`System.Memory 4.0.1.2`、`Unsafe 4.0.4.1`）；`DrawioOleServer.exe` 编译为 x64 winexe |
-| 注册校验 | 11 项注册表键值全部通过，含 `InprocHandler32=ole32.dll`、`MiscStatus\1=131089`、`Verb\0/\1` |
+| 注册校验 | 13 项注册表键值全部通过，含 `InprocHandler32=ole32.dll`、`MiscStatus\1=131089`、`Verb\0/\1` |
 | COM 契约 | 7 个 OLE 接口查询、`OleCreate`、`CF_ENHMETAFILE`（4412 字节真矢量 EMF）全部通过 |
 | 存储与预览 | `DiagramData` 序列化往返；SVG.NET 预处理 `<foreignObject>` 后输出 4412 字节矢量 EMF，`preview-check.png` 目视确认圆角矩形与文字；PNG 回退 6120 字节 |
 | STA/编辑器 | `RunOnSta` STA 线程直接执行无自锁；独立窗口经 `SetVirtualHostNameToFolderMapping` 加载本地 webapp，embed 协议 `init → load → export(svg) → export(png)` 完整跑通 |
 | 剪贴板与文件 | `FileDiagramReader` 读 `.drawio` 与 `xmlpng`（`zTXt`/`tEXt` `mxGraphModel`/`mxfile`）；`IPersistFile.Load` 渲染文件自身内容；`CF_EMBEDDEDOBJECT` 返回有效 CFB 复合流；`CF_OBJECTDESCRIPTOR`；`OleSetClipboard`/`OleGetClipboard` 往返通过 |
 | 重开与只读存储 | 自定义 XML 模拟编辑后保存至 OLE 流，从只读 `IStorage` 重开后 XML 与 6504 字节真矢量 EMF、WMF 均保留；根存储 CLSID 已写入；`OLEIVERB_SHOW` 不弹编辑窗 |
-| 安装 | `scripts/install.ps1` 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`，随附完整 Apache-2.0 / MS-PL 许可文本，注册校验通过；卸载清理通过 |
+| 安装 | `scripts/install.ps1` 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`，随附完整 Apache-2.0 / MS-PL / MIT 许可文本，注册校验通过；卸载清理通过 |
 | WPS 演示插入 | 注册 `.drawio` PersistentHandler 后，WPS `KWPP.Application` 直接插入 `.drawio` 得到 `progId=DrawioOle.Document`、`showAsIcon=0`、矢量 EMF 预览；深色块文字自动转白 |
 | 首次插入预览保真 | 改用隐藏离屏 WebView2 调用内嵌 draw.io 编辑器导出官方 SVG（`PreviewRenderer`），再转矢量 EMF；不再手写 mxGraph 近似，圆形/椭圆/三角形/圆角/图层顺序/文字全部与 draw.io 一致（`out/train-ppt.png`、`out/realfile-preview.png` 已目视核对）；仅在隐藏渲染不可用时回退 `XmlToSvg` |
 | WPS 文件名限制 | WPS 对文件名含多个 `.` 的 `.drawio`（如 `图1.15_模型火车控制系统.drawio`）在「由文件创建」时报「无法创建对象，请确认对象已在系统注册表中注册」，且不启动 COM 服务器；同一文件改名为 `图1-15_模型火车控制系统.drawio`（去掉额外点号）后 WPS 正常插入 `DrawioOle.Document`。PowerPoint 无此问题，属 WPS 自身文件名解析缺陷 |
@@ -34,6 +34,12 @@
 | 编辑器加载 | 双击后 draw.io 编辑器加载原 XML，产出 14808 字符 SVG 与 65259 字节 PNG；与 `out/realfile-drawio.png` 目视一致 |
 | 矢量 EMF 与放大 | draw.io SVG 经 SVG.NET 转为矢量 EMF（`out/realfile-vector.emf`）；1×（`realfile-vector-1x.png`）与 4×（`realfile-vector-4x.png`）放大边缘、圆角、中文均锐利不失真，对比 4× 光栅（`realfile-raster-4x.png`）无像素化 |
 | 关键修复 | 发现并补齐 SVG.NET 缺失的 `System.Numerics.Vectors 4.1.4.0`：此前 `SvgUnitConverter.Parse` 因缺少该依赖静默失败，把带小数坐标的 `<rect>` 解析为 0 导致填充色块丢失；已加入 `PreviewSelfCheck` 启动自检与 `PreviewTests` 回归用例 |
+
+## 2026-12-31 审核整改状态
+
+- 已完成：空闲退出周期定时器、`RunOnSta` 句柄竞态、`.drawio` 关联备份恢复、离线 URL 置空与 NuGet SHA256 校验、日志路径与 pid 标记、验收脚本确定性与弱断言、COM `Advise`/`Clone`/`Draw` 规范、MIT 许可全文、设计文档同步；另修复编辑器关闭后重开时 WebView2 Controller 未排空导致的 `0x80070578`，并移除阻塞式错误弹窗。
+- 已验证：`build.ps1 -Target All` 编译通过；`DrawioOleServer.Tests.exe all`（6 个套件）在超时保护下 `ALL PASS`；`register.ps1 -Unregister` 按备份恢复 `.drawio` 模拟原关联并还原最终状态。
+- 待执行：修改后完整 `scripts/acceptance.ps1`（含 PowerPoint/WPS 集成）与 Word UI 人工验证；离线抓包验证建议人工补做。
 
 ## 已知限制与待人工确认
 

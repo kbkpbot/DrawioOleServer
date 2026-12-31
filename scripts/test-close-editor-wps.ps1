@@ -1,4 +1,6 @@
 $ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $root 'scripts\_sample.ps1')
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
 public class WinCloseW {
@@ -16,7 +18,7 @@ public class WinCloseW {
   }
 }
 '@
-$f = (Get-ChildItem 'E:\OLE' -Filter '*ABS*.drawio' | Select-Object -First 1).FullName
+$f = Get-SampleDiagram $root
 $wpp = New-Object -ComObject KWPP.Application
 $wpp.Visible = -1
 $hwnd = [IntPtr]::Zero

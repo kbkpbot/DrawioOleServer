@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -13,8 +14,9 @@ namespace DrawioOleServer
     {
         readonly IPreviewConverter m_preview = new SvgNetPreviewConverter();
         readonly object m_sync = new object();
+        readonly Dictionary<uint, IAdviseSink> m_advises = new Dictionary<uint, IAdviseSink>();
+        uint m_nextAdviseCookie = 1;
         IOleClientSite m_site;
-        IAdviseSink m_advise;
         DiagramData m_data;
         byte[] m_emf;
         byte[] m_wmf;
@@ -83,9 +85,20 @@ namespace DrawioOleServer
 
         void NotifyChanged()
         {
-            try { if (m_advise != null) m_advise.OnViewChange(Native.DVASPECT_CONTENT, -1); }
-            catch (Exception ex) { Program.LogWrite("OnViewChange failed: " + ex.Message); }
-            try { if (m_site != null) m_site.SaveObject(); }
+            IAdviseSink[] sinks;
+            IOleClientSite site;
+            lock (m_sync)
+            {
+                sinks = new IAdviseSink[m_advises.Values.Count];
+                m_advises.Values.CopyTo(sinks, 0);
+                site = m_site;
+            }
+            foreach (IAdviseSink sink in sinks)
+            {
+                try { sink.OnViewChange(Native.DVASPECT_CONTENT, -1); }
+                catch (Exception ex) { Program.LogWrite("OnViewChange failed: " + ex.Message); }
+            }
+            try { if (site != null) site.SaveObject(); }
             catch (Exception ex) { Program.LogWrite("SaveObject failed: " + ex.Message); }
         }
 
@@ -104,8 +117,8 @@ namespace DrawioOleServer
         }
 
         // --- IOleObject ---
-        public int SetClientSite(IOleClientSite pClientSite) { Program.NoteActivity(); m_site = pClientSite; return Native.S_OK; }
-        public int GetClientSite(out IOleClientSite ppClientSite) { ppClientSite = m_site; return Native.S_OK; }
+        public int SetClientSite(IOleClientSite pClientSite) { Program.NoteActivity(); lock (m_sync) m_site = pClientSite; return Native.S_OK; }
+        public int GetClientSite(out IOleClientSite ppClientSite) { lock (m_sync) ppClientSite = m_site; return Native.S_OK; }
         public int SetHostNames(string szContainerApp, string szContainerObj) { return Native.S_OK; }
         public int Close(uint dwSaveOption)
         {
@@ -126,7 +139,7 @@ namespace DrawioOleServer
         {
             Program.LogWrite("DoVerb " + iVerb);
             Program.NoteActivity();
-            if (pActiveSite != null) m_site = pActiveSite;
+            if (pActiveSite != null) lock (m_sync) m_site = pActiveSite;
             if (iVerb == Native.OLEIVERB_PRIMARY || iVerb == Native.OLEIVERB_OPEN ||
                 iVerb == Native.OLEIVERB_INPLACEACTIVATE || iVerb == Native.OLEIVERB_UIACTIVATE)
             {
@@ -140,8 +153,8 @@ namespace DrawioOleServer
                     }
                     catch { ownerHwnd = IntPtr.Zero; }
                 }
-                EditorWindow.Open(this, ownerHwnd);
-                return Native.S_OK;
+                try { return EditorWindow.Open(this, ownerHwnd) ? Native.S_OK : Native.E_FAIL; }
+                catch (Exception ex) { Program.LogWrite("DoVerb open failed: " + ex); return Native.E_FAIL; }
             }
             if (iVerb == Native.OLEIVERB_SHOW) return Native.S_OK;
             if (iVerb == Native.OLEIVERB_HIDE) { EditorWindow.CloseIfOwner(this); return Native.S_OK; }
@@ -159,8 +172,16 @@ namespace DrawioOleServer
         }
         public int SetExtent(uint dwDrawAspect, ref Native.SIZE psizel) { lock (m_sync) m_extent = psizel; return Native.S_OK; }
         public int GetExtent(uint dwDrawAspect, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
-        public int Advise(IAdviseSink pAdvSink, out uint pdwConnection) { m_advise = pAdvSink; pdwConnection = 1; return Native.S_OK; }
-        public int Unadvise(uint dwConnection) { m_advise = null; return Native.S_OK; }
+        public int Advise(IAdviseSink pAdvSink, out uint pdwConnection)
+        {
+            lock (m_sync)
+            {
+                pdwConnection = m_nextAdviseCookie++;
+                m_advises[pdwConnection] = pAdvSink;
+            }
+            return Native.S_OK;
+        }
+        public int Unadvise(uint dwConnection) { lock (m_sync) m_advises.Remove(dwConnection); return Native.S_OK; }
         public int EnumAdvise(out IntPtr ppenumAdvise) { ppenumAdvise = IntPtr.Zero; return Native.E_NOTIMPL; }
         public int GetMiscStatus(uint dwAspect, out uint pdwStatus)
         {
@@ -249,6 +270,7 @@ namespace DrawioOleServer
         public int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, uint dwContinue)
         {
             Program.NoteActivity();
+            if (dwDrawAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
             if (lprcBounds == IntPtr.Zero || hdcDraw == IntPtr.Zero) return Native.S_OK;
             byte[] emf;
             lock (m_sync) emf = m_emf;
@@ -278,7 +300,8 @@ namespace DrawioOleServer
             if (f.dwAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
             byte[] emf, wmf;
             string xml;
-            lock (m_sync) { emf = m_emf; wmf = m_wmf; xml = m_data.Xml ?? ""; }
+            Native.SIZE extent;
+            lock (m_sync) { emf = m_emf; wmf = m_wmf; xml = m_data.Xml ?? ""; extent = m_extent; }
             if (f.cfFormat == Native.CF_ENHMETAFILE && emf != null && (f.tymed & Native.TYMED_ENHMF) != 0)
             {
                 m.tymed = Native.TYMED_ENHMF;
@@ -288,7 +311,7 @@ namespace DrawioOleServer
             if (f.cfFormat == Native.CF_METAFILEPICT && wmf != null && wmf.Length > 0 && (f.tymed & Native.TYMED_MFPICT) != 0)
             {
                 m.tymed = Native.TYMED_MFPICT;
-                m.union = SvgNetPreviewConverter.BuildMetafilePict(wmf, m_extent);
+                m.union = SvgNetPreviewConverter.BuildMetafilePict(wmf, extent);
                 return m.union != IntPtr.Zero ? Native.S_OK : Native.E_FAIL;
             }
             if (f.cfFormat == Native.CF_UNICODETEXT && (f.tymed & Native.TYMED_HGLOBAL) != 0)
@@ -378,7 +401,9 @@ namespace DrawioOleServer
                 bw.Write((uint)52);
                 bw.Write(Program.CLSID.ToByteArray());
                 bw.Write((uint)Native.DVASPECT_CONTENT);
-                bw.Write((int)m_extent.cx); bw.Write((int)m_extent.cy);
+                Native.SIZE extent;
+                lock (m_sync) extent = m_extent;
+                bw.Write((int)extent.cx); bw.Write((int)extent.cy);
                 bw.Write((int)0); bw.Write((int)0);
                 bw.Write((uint)0); bw.Write((uint)0); bw.Write((uint)0);
                 bw.Flush();
@@ -420,6 +445,8 @@ namespace DrawioOleServer
             new Native.FORMATETC { cfFormat = DrawioOleObject.ObjectDescriptorClipboardFormat, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_HGLOBAL }
         };
         int m_index;
+        public EnumFormatEtcImpl() { }
+        EnumFormatEtcImpl(int index) { m_index = index; }
         public int Next(uint celt, IntPtr rgelt, out uint fetched)
         {
             fetched = 0;
@@ -433,7 +460,7 @@ namespace DrawioOleServer
         }
         public int Skip(uint celt) { m_index += (int)celt; return m_index <= m_items.Length ? Native.S_OK : Native.S_FALSE; }
         public int Reset() { m_index = 0; return Native.S_OK; }
-        public int Clone(out IEnumFORMATETC ppenum) { ppenum = new EnumFormatEtcImpl(); return Native.S_OK; }
+        public int Clone(out IEnumFORMATETC ppenum) { ppenum = new EnumFormatEtcImpl(m_index); return Native.S_OK; }
     }
 
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
@@ -444,6 +471,8 @@ namespace DrawioOleServer
             new Native.OLEVERB { iVerb = Native.OLEIVERB_OPEN, lpszVerbName = "&Open", fuFlags = 0, grfAttribs = 0 }
         };
         int m_index;
+        public EnumOleVerbImpl() { }
+        EnumOleVerbImpl(int index) { m_index = index; }
         public int Next(uint celt, IntPtr rgelt, out uint fetched)
         {
             fetched = 0;
@@ -457,6 +486,6 @@ namespace DrawioOleServer
         }
         public int Skip(uint celt) { m_index += (int)celt; return m_index <= m_items.Length ? Native.S_OK : Native.S_FALSE; }
         public int Reset() { m_index = 0; return Native.S_OK; }
-        public int Clone(out IEnumOLEVERB ppenum) { ppenum = new EnumOleVerbImpl(); return Native.S_OK; }
+        public int Clone(out IEnumOLEVERB ppenum) { ppenum = new EnumOleVerbImpl(m_index); return Native.S_OK; }
     }
 }

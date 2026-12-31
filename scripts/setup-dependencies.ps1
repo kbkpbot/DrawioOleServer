@@ -29,21 +29,35 @@ print('webapp extracted')
 $py | python -
 if (-not (Test-Path (Join-Path $webapp 'index.html'))) { throw 'webapp extraction failed' }
 
-# 2) Download NuGet packages and extract runtime DLLs
-function Get-NugetDll($id, $version, $entry, $target) {
+# Neutralize external URL placeholders inherited from the desktop build (fully offline mode)
+$pre = Join-Path $webapp 'js\PreConfig.js'
+if (-not (Test-Path $pre)) { throw 'PreConfig.js missing in extracted webapp' }
+$preText = [IO.File]::ReadAllText($pre)
+$preText = $preText.Replace("window.EXPORT_URL = 'REPLACE_WITH_YOUR_IMAGE_SERVER';", 'window.EXPORT_URL = null;')
+$preText = $preText.Replace("window.PLANT_URL = 'REPLACE_WITH_YOUR_PLANTUML_SERVER';", 'window.PLANT_URL = null;')
+[IO.File]::WriteAllText($pre, $preText)
+if ($preText -match 'REPLACE_WITH_YOUR_') { throw 'Offline URL placeholders remain in PreConfig.js' }
+
+# 2) Download NuGet packages and extract runtime DLLs (pinned SHA256)
+function Get-NugetDll($id, $version, $entry, $target, $sha256) {
   $zip = Join-Path $env:TEMP "$id.$version.nupkg"
   Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/$id/$version/$id.$version.nupkg" -OutFile $zip -UseBasicParsing
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $z = [IO.Compression.ZipFile]::OpenRead($zip)
-  $e = $z.Entries | Where-Object FullName -eq $entry
-  [IO.Compression.ZipFileExtensions]::ExtractToFile($e, (Join-Path $vendor $target), $true)
-  $z.Dispose()
+  try {
+    $e = $z.Entries | Where-Object FullName -eq $entry
+    if ($null -eq $e) { throw "Missing entry $entry in $id.$version.nupkg" }
+    $dest = Join-Path $vendor $target
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $dest, $true)
+  } finally { $z.Dispose() }
+  $actual = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($actual -ne $sha256) { throw "SHA256 mismatch for $target : $actual (expected $sha256)" }
 }
-Get-NugetDll 'svg' '3.4.8' 'lib/net472/Svg.dll' 'Svg.dll'
-Get-NugetDll 'excss' '4.2.3' 'lib/net48/ExCSS.dll' 'ExCSS.dll'
-Get-NugetDll 'system.memory' '4.5.5' 'lib/net461/System.Memory.dll' 'System.Memory.dll'
-Get-NugetDll 'system.runtime.compilerservices.unsafe' '4.5.3' 'lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.dll' 'System.Runtime.CompilerServices.Unsafe.dll'
-Get-NugetDll 'system.numerics.vectors' '4.5.0' 'lib/net46/System.Numerics.Vectors.dll' 'System.Numerics.Vectors.dll'
+Get-NugetDll 'svg' '3.4.8' 'lib/net472/Svg.dll' 'Svg.dll' '59c0e607adc9dd23ac979b665b149b12bc7b82f01b8631769f3af8d85c3c3988'
+Get-NugetDll 'excss' '4.2.3' 'lib/net48/ExCSS.dll' 'ExCSS.dll' 'f86616ea8327107f918fe4eb08040f6d50ea4d765f6f9ec521643ea2aad8c480'
+Get-NugetDll 'system.memory' '4.5.5' 'lib/net461/System.Memory.dll' 'System.Memory.dll' 'bf3fb84664f4097f1a8a9bc71a51dcf8cf1a905d4080a4d290da1730866e856f'
+Get-NugetDll 'system.runtime.compilerservices.unsafe' '4.5.3' 'lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.dll' 'System.Runtime.CompilerServices.Unsafe.dll' 'bfc8f02a96934786ca5a0514a3b657021c12542e215e94b78fdcc74bfeffe3d3'
+Get-NugetDll 'system.numerics.vectors' '4.5.0' 'lib/net46/System.Numerics.Vectors.dll' 'System.Numerics.Vectors.dll' '1d3ef8698281e7cf7371d1554afef5872b39f96c26da772210a33da041ba1183'
 $vs = 'C:\Program Files\Microsoft Visual Studio\2022\Community'
 Copy-Item "$vs\Common7\IDE\PrivateAssemblies\Microsoft.Web.WebView2.Core.dll" $vendor -Force
 Copy-Item "$vs\Common7\IDE\CommonExtensions\Microsoft\Markdown\runtimes\win-x64\native\WebView2Loader.dll" $vendor -Force

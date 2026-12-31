@@ -1,10 +1,11 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $root 'scripts\_sample.ps1')
 if (-not (Test-Path 'HKCU:\Software\Classes\KWPP.Application')) {
   Write-Host 'SKIP WPS test (KWPP.Application not registered)'
   exit 0
 }
-$sample = Get-ChildItem (Join-Path $root '*.drawio') -ErrorAction SilentlyContinue | Select-Object -First 1
+$sample = Get-Item (Get-SampleDiagram $root)
 if (-not $sample) { Write-Host 'SKIP WPS test (no .drawio sample)'; exit 0 }
 $out = Join-Path $root 'out\wps-test.pptx'
 Remove-Item $out -ErrorAction SilentlyContinue
