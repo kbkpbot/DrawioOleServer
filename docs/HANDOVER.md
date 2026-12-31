@@ -134,7 +134,8 @@ Invoke-TestSuite @('all')
 2. **WMF 回退保真**：`CF_METAFILEPICT` 由 EMF GDI 记录重放生成，EMF+ 专有记录不进入 WMF；复杂渐变/阴影在旧版 WMF 消费者中可能简化。真矢量 EMF (`CF_ENHMETAFILE`) 不受影响。
 3. **32 位 Office**：目前仅 x64；如需支持需增编 x86 并按 Office 位数安装。
 4. **安装包与签名**：目前是脚本部署，无 MSI/签名；如需企业分发需补。
-5. **临时 profile 目录**：启动与退出时清理本进程及 owner pid 已退出的 `%TEMP%\drawio-ole-server-wv2-<pid>`；若 Chromium 后台进程仍占用文件，会在下次启动时再次尝试清理。
+5. **高 DPI（>100%）缓存预览留白**：PowerPoint 把 96-DPI `CF_METAFILEPICT` 转成缓存 EMF 时按系统 DPI 放大画布但不放大 WMF 记录，200% 缩放下图形约占一半；100% 缩放实测（System DPI=96）形状 571.2×498.1 pt、EMF 740×644 px 完全贴合内容（`scripts/verify-content-fit.ps1`）。
+6. **临时 profile 目录**：启动与退出时清理本进程及 owner pid 已退出的 `%TEMP%\drawio-ole-server-wv2-<pid>`；若 Chromium 后台进程仍占用文件，会在下次启动时再次尝试清理。
 6. **延迟的 Minor 项**（见 `docs/acceptance-notes.md`）：初始 Bounds 用外窗尺寸、PreviewTests 未校验字形记录、WMF 回退保真、32 位 Office 与安装包/签名。前述日志路径、重复 OK 行、`Serialize` 写 `UtcNow`、注册脚本重复逻辑均已在 2026-12-31 整改中修复。
 
 ## 7. 接手建议
