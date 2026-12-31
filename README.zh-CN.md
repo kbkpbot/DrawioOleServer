@@ -41,7 +41,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
 
 ## 使用方法
 
-1. 在 PowerPoint / Word / WPS 中选择「插入 → 对象 → 由文件创建」并选中 `.drawio` 文件（或「新建 → Draw.io Diagram」）。
+1. 在 PowerPoint / WPS 中选择「插入 → 对象 → 由文件创建」并选中 `.drawio` 文件（或机器级注册后「新建 → Draw.io Diagram」）。
 2. 图形以清晰的矢量对象显示；双击即可打开独立的 draw.io 编辑窗口。
 3. 编辑后点击「保存并退出」（或保存并关闭编辑窗口），OLE XML、EMF/WMF 预览及容器通知会自动更新。
 
@@ -85,7 +85,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine
 
 ## 已知限制
 
-- 仅支持 Windows x64。Word 界面的插入路径尚未通过自动化确认（某些环境下即使是内置 OLE 对象，脚本自动化也会卡住）；PowerPoint 与 WPS 已验证。
+- 仅支持 Windows x64。含本对象与矢量 EMF 预览的 `.docx` 可在 Word 中正常打开并显示预览，但 Word 自身的「插入/激活 OLE」目前会报「程序未安装或无响应」（Word 要求严格的 STA 亲和本地服务器，而 .NET 敏捷 COM 包装不满足其激活握手）；PowerPoint 与 WPS 已完整验证。
 - Windows 显示缩放高于 100% 时，PowerPoint 将 `CF_METAFILEPICT` 转为缓存 EMF 的过程中可能把画布放大而记录仍按 96 DPI，导致图形周围出现留白；100% 缩放下预览与内容完全贴合（见 `scripts/verify-content-fit.ps1`）。
 - WPS 无法打开文件名包含多个点的 `.drawio` 文件（如 `图1.15_模型火车控制系统.drawio`）；PowerPoint 不受影响。
 

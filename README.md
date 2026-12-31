@@ -41,7 +41,7 @@ Requirements at runtime: Windows 10/11 x64, .NET Framework 4.8, and the **Micros
 
 ## Usage
 
-1. In PowerPoint / Word / WPS, choose **Insert → Object → Create from file** and select a `.drawio` file (or **Create new → Draw.io Diagram**).
+1. In PowerPoint / WPS, choose **Insert → Object → Create from file** and select a `.drawio` file (or **Create new → Draw.io Diagram** after machine-level registration).
 2. The diagram appears as a crisp vector object; double-click it to open the draw.io editor window.
 3. Edit the diagram and click **Save & Exit** (or save and close the editor). The OLE XML, EMF/WMF preview and container notifications are updated automatically.
 
@@ -85,7 +85,7 @@ All PowerShell scripts are pure ASCII (Windows PowerShell 5.1 compatible). Detai
 
 ## Known limitations
 
-- Windows x64 only. The Word UI insertion path has not been confirmed by automation (scripted automation hangs even on built-in OLE objects in some environments); PowerPoint and WPS are verified.
+- Windows x64 only. A `.docx` containing an embedded object and its vector EMF preview opens and renders correctly in Word, but Word's own **Insert/Activate OLE** path currently reports "the program is not installed or not responding" (Word requires a strictly STA-affine local server; .NET's agile COM wrapper does not satisfy its activation handshake). PowerPoint and WPS are fully verified.
 - At Windows display scaling above 100 %, PowerPoint's conversion of `CF_METAFILEPICT` into its cached EMF can double the frame while keeping 96-DPI records, leaving blank margins around the drawing. At 100 % scaling the preview fits the content tightly (see `scripts/verify-content-fit.ps1`).
 - WPS cannot open `.drawio` file names containing multiple dots (e.g. `图1.15_model.drawio`); PowerPoint is unaffected.
 

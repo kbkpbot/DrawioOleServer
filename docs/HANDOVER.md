@@ -49,7 +49,8 @@
 - CLSID `{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}`，ProgID `DrawioOle.Document`，持久处理器 `{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}`。
 - `InprocHandler32 = ole32.dll` **必须注册**：缺失时 `OleCreate`/Office 插入报 `REGDB_E_CLASSNOTREG`，而 `CoCreateInstance` 却成功，极难排查。
 - `.drawio` 的 `PersistentHandler` + `PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}` 让 Office/WPS「由文件创建」调用我们的 `IPersistFile`；否则变成通用 `Package` 图标对象。
-- `MiscStatus\1 = 131089`（不含就地激活标志），`Verb\0=&Edit`、`Verb\1=&Open`，`Insertable`、`DefaultIcon`（用 draw.io favicon）。
+- `MiscStatus = 0`、`MiscStatus\1 = 655377`（含 `OLEMISC_INSERTABLE 0x80000`，不含就地激活标志），`Verb\0=&Edit`、`Verb\1=&Open`，`Insertable`、`DefaultIcon`（用 draw.io favicon），`AuxUserType\2/3`、`DefaultExtension`、Implemented Categories `{000C0118-...}`。
+- 要进入 Office「插入 → 对象 → 新建」列表，须 HKLM 机器级注册，并在 **ProgID 直接子项** `DrawioOle.Document` 下注册 `Insertable`、`DocObject=0`、`protocol\StdFileEditing\server`/`verb\0`；仅 CLSID 子项不会列出。`install.ps1 -Machine` 支持 `-Dest` 指定任意盘符，`register.ps1` 支持 `-ExePath`。
 - 设置注册表默认值必须用 `[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(...).SetValue('', ...)`；PowerShell `Set-ItemProperty -Name '(default)'` 在新键上会静默失败，`reg add` 解析引号和空值也有坑。
 
 ### 3.2 线程与窗口模型（反复踩坑区）
@@ -152,7 +153,7 @@ Invoke-TestSuite @('all')
 4. **安装包与签名**：目前是脚本部署，无 MSI/签名；如需企业分发需补。
 5. **高 DPI（>100%）缓存预览留白**：PowerPoint 把 96-DPI `CF_METAFILEPICT` 转成缓存 EMF 时按系统 DPI 放大画布但不放大 WMF 记录，200% 缩放下图形约占一半；100% 缩放实测（System DPI=96）形状 571.2×498.1 pt、EMF 740×644 px 完全贴合内容（`scripts/verify-content-fit.ps1`）。
 6. **临时 profile 目录**：启动与退出时清理本进程及 owner pid 已退出的 `%TEMP%\drawio-ole-server-wv2-<pid>`；若 Chromium 后台进程仍占用文件，会在下次启动时再次尝试清理。
-6. **延迟的 Minor 项**（见 `docs/acceptance-notes.md`）：初始 Bounds 用外窗尺寸、PreviewTests 未校验字形记录、WMF 回退保真、32 位 Office 与安装包/签名。前述日志路径、重复 OK 行、`Serialize` 写 `UtcNow`、注册脚本重复逻辑均已在 2026-12-31 整改中修复。
+7. **延迟的 Minor 项**（见 `docs/acceptance-notes.md`）：PreviewTests 未校验字形记录、WMF 回退保真、32 位 Office 与安装包/签名。初始 Bounds 用外窗尺寸已改为 `GetClientRect` 精确设置，前述日志路径、重复 OK 行、`Serialize` 写 `UtcNow`、注册脚本重复逻辑均已在整改中修复。
 
 ## 7. 接手建议
 
