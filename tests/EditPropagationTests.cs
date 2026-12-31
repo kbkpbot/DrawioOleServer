@@ -23,18 +23,20 @@ static class EditPropagationTests
     {
         public int ViewChanges;
         public int DataChanges;
+        public int Saves;
+        public int Closes;
         public int OnDataChange(ref Native.FORMATETC f, ref Native.STGMEDIUM m)
         {
             if (f.cfFormat == Native.CF_METAFILEPICT && m.tymed == Native.TYMED_MFPICT && m.union != IntPtr.Zero)
                 Interlocked.Increment(ref DataChanges);
-            // Sink owns the STGMEDIUM supplied by the object.
+            // Sink owns the STGMEDIUM supplied by IDataAdviseHolder.
             Native.ReleaseStgMedium(ref m);
             return 0;
         }
         public int OnViewChange(uint aspect, int index) { Interlocked.Increment(ref ViewChanges); return 0; }
         public int OnRename(IntPtr pmk) { return 0; }
-        public int OnSave() { return 0; }
-        public int OnClose() { return 0; }
+        public int OnSave() { Interlocked.Increment(ref Saves); return 0; }
+        public int OnClose() { Interlocked.Increment(ref Closes); return 0; }
     }
 
     static void PumpUntil(Func<bool> cond, int timeoutMs)
@@ -65,8 +67,19 @@ static class EditPropagationTests
         var site = new Site();
         obj.SetClientSite(site);
         var sink = new Sink();
-        uint cookie;
-        ((IOleObject)obj).Advise(sink, out cookie);
+        uint oleCookie, dataCookie;
+        IntPtr sinkUnknown = Marshal.GetIUnknownForObject(sink);
+        RunTests.Assert(((IOleObject)obj).Advise(sink, out oleCookie) == Native.S_OK,
+            "IOleObject.Advise registered via IOleAdviseHolder");
+        Native.FORMATETC mfFmt = new Native.FORMATETC {
+            cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT,
+            lindex = -1, tymed = Native.TYMED_MFPICT
+        };
+        RunTests.Assert(((IDataObject)obj).DAdvise(ref mfFmt, 0, sinkUnknown, out dataCookie) == Native.S_OK,
+            "IDataObject.DAdvise registered via IDataAdviseHolder");
+        RunTests.Assert(((IViewObject2)obj).SetAdvise(Native.DVASPECT_CONTENT, 0, sinkUnknown) == Native.S_OK,
+            "IViewObject2.SetAdvise registered view sink");
+        Marshal.Release(sinkUnknown);
 
         byte[] beforeEmf = obj.VectorPreviewEmf;
         ((IOleObject)obj).DoVerb(Native.OLEIVERB_PRIMARY, IntPtr.Zero, null, 0, IntPtr.Zero, IntPtr.Zero);
@@ -131,8 +144,9 @@ static class EditPropagationTests
         RunTests.Assert(!xml.Contains("To be deleted"), "Deleted shape absent from OLE XML");
         RunTests.Assert(!xml.Contains("Hello draw.io OLE"), "Original label replaced");
         RunTests.Assert(site.SaveCalls > 0, "IOleClientSite.SaveObject called");
-        RunTests.Assert(sink.DataChanges > 0, "IAdviseSink.OnDataChange delivered refreshed CF_METAFILEPICT");
-        RunTests.Assert(sink.ViewChanges > 0, "IAdviseSink.OnViewChange called");
+        RunTests.Assert(sink.Saves > 0, "IOleAdviseHolder.SendOnSave delivered OnSave");
+        RunTests.Assert(sink.DataChanges > 0, "IDataAdviseHolder sent refreshed CF_METAFILEPICT via OnDataChange");
+        RunTests.Assert(sink.ViewChanges > 0, "IViewObject2 view sink received OnViewChange");
         RunTests.Assert(obj.VectorPreviewEmf != null && obj.VectorPreviewEmf.Length > 0, "EMF preview generated");
         RunTests.Assert(obj.MetafilePictWmf != null && obj.MetafilePictWmf.Length > 0, "WMF preview generated");
         RunTests.Assert(!SameBytes(beforeEmf, obj.VectorPreviewEmf), "Vector preview refreshed after edit");
@@ -177,8 +191,10 @@ static class EditPropagationTests
         RunTests.Assert(sink.ViewChanges > viewBefore, "OnViewChange called on Save & Exit");
         Console.WriteLine("  OK add circle + Save & Exit propagates refreshed metafile and closes");
 
+        RunTests.Assert(((IOleObject)obj).Unadvise(999999) != Native.S_OK, "IOleObject.Unadvise rejects unknown cookie");
+        RunTests.Assert(((IDataObject)obj).DUnadvise(dataCookie) == Native.S_OK, "IDataObject.DUnadvise succeeds");
         ((IOleObject)obj).Close(0);
-        ((IOleObject)obj).Unadvise(cookie);
+        RunTests.Assert(sink.Closes > 0, "IOleAdviseHolder.SendOnClose delivered OnClose");
         return 0;
     }
 }

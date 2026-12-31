@@ -102,7 +102,7 @@ static class ComContract
         RunTests.Assert(local.Advise(s2, out c2) == Native.S_OK, "Advise sink 2");
         RunTests.Assert(c1 != c2, "Advise returns distinct cookies");
         RunTests.Assert(local.Unadvise(c1) == Native.S_OK, "Unadvise valid cookie");
-        RunTests.Assert(local.Unadvise(c1) == Native.E_FAIL, "Unadvise unknown cookie fails");
+        RunTests.Assert(local.Unadvise(c1) != Native.S_OK, "Unadvise unknown cookie fails");
         RunTests.Assert(local.Draw(2 /*DVASPECT_THUMBNAIL*/, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
             IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.DV_E_ASPECT, "Draw rejects invalid aspect");
         var enFmt = new EnumFormatEtcImpl();

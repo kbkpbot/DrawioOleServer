@@ -115,6 +115,7 @@ namespace DrawioOleServer
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void CoGetClassObject(ref Guid rclsid, uint dwClsContext, IntPtr pServerInfo, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
         [DllImport("ole32.dll")] public static extern int CoInitializeEx(IntPtr pvReserved, uint dwCoInit);
         [DllImport("ole32.dll")] public static extern int OleInitialize(IntPtr pvReserved);
+        [DllImport("ole32.dll")] public static extern void OleUninitialize();
         [DllImport("ole32.dll")] public static extern void CoUninitialize();
         [DllImport("ole32.dll")] public static extern int CoRegisterClassObject(ref Guid rclsid, [MarshalAs(UnmanagedType.IUnknown)] object pUnk, uint dwClsContext, uint flags, out uint lpdwRegister);
         [DllImport("ole32.dll")] public static extern int CoRevokeClassObject(uint dwRegister);

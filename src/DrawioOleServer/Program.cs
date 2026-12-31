@@ -194,7 +194,9 @@ namespace DrawioOleServer
                     if (k == null) Log.Write("WARNING: WebView2 Evergreen Runtime not detected");
             }
             catch { }
-            int hr = Native.CoInitializeEx(IntPtr.Zero, Native.COINIT_APARTMENTTHREADED);
+            // OLE API functions (CreateOleAdviseHolder / CreateDataAdviseHolder) require
+            // OleInitialize, not just CoInitializeEx.
+            int hr = Native.OleInitialize(IntPtr.Zero);
             if (hr < 0) return hr;
             s_staThreadId = Thread.CurrentThread.ManagedThreadId;
             InitStaPump();
@@ -214,7 +216,7 @@ namespace DrawioOleServer
             PreviewRenderer.Shutdown();
             EditorWindow.Shutdown();
             CleanupWebView2Temp();
-            Native.CoUninitialize();
+            Native.OleUninitialize();
             Log.Write("=== EXE EXIT ===");
             Native.ExitProcess(0);
             return 0;

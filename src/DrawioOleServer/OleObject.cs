@@ -14,8 +14,13 @@ namespace DrawioOleServer
     {
         readonly IPreviewConverter m_preview = new SvgNetPreviewConverter();
         readonly object m_sync = new object();
-        readonly Dictionary<uint, IAdviseSink> m_advises = new Dictionary<uint, IAdviseSink>();
-        uint m_nextAdviseCookie = 1;
+        // Compound-document and data advisory connections follow the OLE advise-holder
+        // protocol (MSDN / DsoFramer); view advice is a single sink via IViewObject2::SetAdvise.
+        readonly OleAdviseHolder m_oleAdviseHolder = new OleAdviseHolder();
+        readonly DataAdviseHolder m_dataAdviseHolder = new DataAdviseHolder();
+        IAdviseSink m_viewAdviseSink;
+        uint m_viewAdviseAspect;
+        uint m_viewAdviseFlags;
         IOleClientSite m_site;
         DiagramData m_data;
         byte[] m_emf;
@@ -150,60 +155,40 @@ namespace DrawioOleServer
 
         void NotifyChanged()
         {
-            IAdviseSink[] sinks;
+            IAdviseSink viewSink;
             IOleClientSite site;
-            byte[] wmf;
-            Native.SIZE extent;
             bool layoutPending;
             lock (m_sync)
             {
-                sinks = new IAdviseSink[m_advises.Values.Count];
-                m_advises.Values.CopyTo(sinks, 0);
+                viewSink = m_viewAdviseSink;
                 site = m_site;
-                wmf = m_wmf;
-                extent = m_contentExtent;
                 layoutPending = m_layoutPending;
                 m_layoutPending = false;
             }
-            Program.LogWrite("NotifyChanged: sinks=" + sinks.Length + " site=" + (site != null) +
-                " wmf=" + (wmf == null ? 0 : wmf.Length) + " ext=" + extent.cx + "x" + extent.cy +
-                " layout=" + layoutPending);
-            // Persist the object first, then push the refreshed metafile directly to
-            // advise sinks. Relying on OnViewChange alone does not refresh the cached
-            // picture in PowerPoint/WPS when the editor closes immediately (Save & Exit).
+            Program.LogWrite("NotifyChanged: viewSink=" + (viewSink != null) +
+                " site=" + (site != null) + " layout=" + layoutPending);
+
+            // Standard OLE notification flow (MSDN / DsoFramer):
+            // 1) IDataAdviseHolder::SendOnDataChange pulls IDataObject::GetData(CF_METAFILEPICT)
+            //    for each data sink, refreshing the default handler's cached presentation.
+            try { m_dataAdviseHolder.SendOnDataChange((IDataObject)this); }
+            catch (Exception ex) { Program.LogWrite("SendOnDataChange failed: " + ex.Message); }
+            // 2) IViewObject2 view sink gets OnViewChange to redraw its viewport.
+            if (viewSink != null)
+            {
+                try { viewSink.OnViewChange(Native.DVASPECT_CONTENT, -1); }
+                catch (Exception ex) { Program.LogWrite("OnViewChange failed: " + ex.Message); }
+            }
+            // 3) IOleClientSite::SaveObject persists data + cached presentation, followed
+            //    by IOleAdviseHolder::SendOnSave (per MSDN SendOnSave documentation).
             try { if (site != null) site.SaveObject(); }
             catch (Exception ex) { Program.LogWrite("SaveObject failed: " + ex.Message); }
+            try { m_oleAdviseHolder.SendOnSave(); }
+            catch (Exception ex) { Program.LogWrite("SendOnSave failed: " + ex.Message); }
             if (layoutPending)
             {
                 try { if (site != null) site.RequestNewObjectLayout(); }
                 catch (Exception ex) { Program.LogWrite("RequestNewObjectLayout failed: " + ex.Message); }
-            }
-            foreach (IAdviseSink sink in sinks)
-            {
-                if (wmf != null && wmf.Length > 0)
-                {
-                    IntPtr hglobal = IntPtr.Zero;
-                    try { hglobal = SvgNetPreviewConverter.BuildMetafilePict(wmf, extent); }
-                    catch (Exception ex) { Program.LogWrite("BuildMetafilePict failed: " + ex.Message); }
-                    if (hglobal != IntPtr.Zero)
-                    {
-                        Native.FORMATETC fmt = new Native.FORMATETC {
-                            cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT,
-                            lindex = -1, tymed = Native.TYMED_MFPICT
-                        };
-                        Native.STGMEDIUM med = new Native.STGMEDIUM {
-                            tymed = Native.TYMED_MFPICT, union = hglobal, pUnkForRelease = IntPtr.Zero
-                        };
-                        try { sink.OnDataChange(ref fmt, ref med); } // sink takes ownership of med
-                        catch (Exception ex)
-                        {
-                            Program.LogWrite("OnDataChange failed: " + ex.Message);
-                            Native.ReleaseStgMedium(ref med);
-                        }
-                    }
-                }
-                try { sink.OnViewChange(Native.DVASPECT_CONTENT, -1); }
-                catch (Exception ex) { Program.LogWrite("OnViewChange failed: " + ex.Message); }
             }
         }
 
@@ -230,19 +215,22 @@ namespace DrawioOleServer
 
         void MarkClosed()
         {
-            IAdviseSink[] sinks;
+            IAdviseSink viewSink;
             IOleClientSite site;
             lock (m_sync)
             {
                 if (m_closed) return;
                 m_closed = true;
-                sinks = new IAdviseSink[m_advises.Values.Count];
-                m_advises.Values.CopyTo(sinks, 0);
-                m_advises.Clear();
+                viewSink = m_viewAdviseSink;
+                m_viewAdviseSink = null;
                 site = m_site;
                 m_site = null;
             }
-            foreach (IAdviseSink sink in sinks) ReleaseCom(sink);
+            // Notify compound-document sinks that the object is no longer running.
+            try { m_oleAdviseHolder.SendOnClose(); } catch { }
+            m_oleAdviseHolder.Clear();
+            m_dataAdviseHolder.Clear();
+            ReleaseCom(viewSink);
             ReleaseCom(site);
             Program.AddActiveObject(-1);
             Program.CheckExitNow();
@@ -255,6 +243,10 @@ namespace DrawioOleServer
         public int Close(uint dwSaveOption)
         {
             EditorWindow.CloseIfOwner(this);
+            if ((dwSaveOption & 1 /*OLECLOSE_SAVEIFDIRTY*/) != 0 && m_dirty)
+            {
+                try { if (m_site != null) m_site.SaveObject(); } catch { }
+            }
             MarkClosed();
             return Native.S_OK;
         }
@@ -319,27 +311,22 @@ namespace DrawioOleServer
         public int GetExtent(uint dwDrawAspect, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
         public int Advise(IAdviseSink pAdvSink, out uint pdwConnection)
         {
-            lock (m_sync)
-            {
-                pdwConnection = m_nextAdviseCookie++;
-                m_advises[pdwConnection] = pAdvSink;
-            }
-            Program.LogWrite("Advise cookie=" + pdwConnection);
-            return Native.S_OK;
+            int hr = m_oleAdviseHolder.Advise(pAdvSink, out pdwConnection);
+            Program.LogWrite("IOleObject.Advise hr=0x" + hr.ToString("X8") + " cookie=" + pdwConnection);
+            return hr;
         }
         public int Unadvise(uint dwConnection)
         {
-            IAdviseSink sink;
-            lock (m_sync)
-            {
-                if (!m_advises.TryGetValue(dwConnection, out sink)) return Native.E_FAIL;
-                m_advises.Remove(dwConnection);
-            }
-            Program.LogWrite("Unadvise cookie=" + dwConnection);
-            ReleaseCom(sink);
-            return Native.S_OK;
+            int hr = m_oleAdviseHolder.Unadvise(dwConnection);
+            Program.LogWrite("IOleObject.Unadvise hr=0x" + hr.ToString("X8") + " cookie=" + dwConnection);
+            return hr;
         }
-        public int EnumAdvise(out IntPtr ppenumAdvise) { ppenumAdvise = IntPtr.Zero; return Native.E_NOTIMPL; }
+        public int EnumAdvise(out IntPtr ppenumAdvise)
+        {
+            // No IEnumSTATDATA is needed by Office/WPS; return no connections.
+            ppenumAdvise = IntPtr.Zero;
+            return Native.S_FALSE;
+        }
         public int GetMiscStatus(uint dwAspect, out uint pdwStatus)
         {
             pdwStatus = Native.OLEMISC_SETCLIENTSITEFIRST | Native.OLEMISC_CANTLINKINSIDE | Native.OLEMISC_RECOMPOSEONRESIZE;
@@ -450,8 +437,30 @@ namespace DrawioOleServer
         public int GetColorSet(uint a, int b, IntPtr c, IntPtr d, IntPtr e, out IntPtr p) { p = IntPtr.Zero; return Native.E_NOTIMPL; }
         public int Freeze(uint a, int b, IntPtr c, out uint p) { p = 0; return Native.E_NOTIMPL; }
         public int Unfreeze(uint a) { return Native.S_OK; }
-        public int SetAdvise(uint aspects, uint advf, IntPtr pAdvSink) { return Native.S_OK; }
-        public int GetAdvise(out uint a, out uint b, out IntPtr c) { a = 0; b = 0; c = IntPtr.Zero; return Native.E_NOTIMPL; }
+        public int SetAdvise(uint aspects, uint advf, IntPtr pAdvSink)
+        {
+            IAdviseSink sink = null;
+            if (pAdvSink != IntPtr.Zero)
+                sink = (IAdviseSink)Marshal.GetObjectForIUnknown(pAdvSink);
+            IAdviseSink old;
+            lock (m_sync)
+            {
+                old = m_viewAdviseSink;
+                m_viewAdviseSink = sink;
+                m_viewAdviseAspect = aspects;
+                m_viewAdviseFlags = advf;
+            }
+            ReleaseCom(old);
+            Program.LogWrite("IViewObject2.SetAdvise aspects=" + aspects + " advf=" + advf + " sink=" + (sink != null));
+            return Native.S_OK;
+        }
+        public int GetAdvise(out uint aspects, out uint advf, out IntPtr pAdvSink)
+        {
+            IAdviseSink sink;
+            lock (m_sync) { aspects = m_viewAdviseAspect; advf = m_viewAdviseFlags; sink = m_viewAdviseSink; }
+            pAdvSink = sink != null ? Marshal.GetIUnknownForObject(sink) : IntPtr.Zero;
+            return Native.S_OK;
+        }
         public int GetExtent(uint dwDrawAspect, int lindex, IntPtr ptd, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
 
         // --- IDataObject ---
@@ -581,9 +590,26 @@ namespace DrawioOleServer
             p = dir == 1 ? (IEnumFORMATETC)new EnumFormatEtcImpl() : null;
             return p != null ? Native.S_OK : Native.E_NOTIMPL;
         }
-        public int DAdvise(ref Native.FORMATETC f, uint advf, IntPtr sink, out uint conn) { conn = 0; return Native.E_NOTIMPL; }
-        public int DUnadvise(uint conn) { return Native.E_NOTIMPL; }
-        public int EnumDAdvise(out IntPtr p) { p = IntPtr.Zero; return Native.E_NOTIMPL; }
+        public int DAdvise(ref Native.FORMATETC f, uint advf, IntPtr pAdvSink, out uint conn)
+        {
+            IAdviseSink sink = pAdvSink != IntPtr.Zero
+                ? (IAdviseSink)Marshal.GetObjectForIUnknown(pAdvSink) : null;
+            int hr = m_dataAdviseHolder.Advise((IDataObject)this, ref f, advf, sink, out conn);
+            if (hr < 0) ReleaseCom(sink);
+            Program.LogWrite("IDataObject.DAdvise cf=" + f.cfFormat + " hr=0x" + hr.ToString("X8") + " conn=" + conn);
+            return hr;
+        }
+        public int DUnadvise(uint conn)
+        {
+            int hr = m_dataAdviseHolder.Unadvise(conn);
+            Program.LogWrite("IDataObject.DUnadvise hr=0x" + hr.ToString("X8") + " conn=" + conn);
+            return hr;
+        }
+        public int EnumDAdvise(out IntPtr p)
+        {
+            p = IntPtr.Zero;
+            return Native.S_FALSE;
+        }
 
         // --- IOleInPlaceObject / IOleInPlaceActiveObject (minimal stubs) ---
         public int GetWindow(out IntPtr phwnd) { phwnd = EditorWindow.GetHwnd(this); return phwnd != IntPtr.Zero ? Native.S_OK : Native.E_FAIL; }

@@ -12,11 +12,19 @@ namespace DrawioOleServer
             ppvObject = IntPtr.Zero;
             if (pUnkOuter != null) return Native.CLASS_E_NOAGGREGATION;
             Program.NoteActivity();
-            DrawioOleObject obj = new DrawioOleObject();
-            IntPtr unk = Marshal.GetIUnknownForObject(obj);
-            int hr = Marshal.QueryInterface(unk, ref riid, out ppvObject);
-            Marshal.Release(unk);
-            return hr;
+            try
+            {
+                DrawioOleObject obj = new DrawioOleObject();
+                IntPtr unk = Marshal.GetIUnknownForObject(obj);
+                int hr = Marshal.QueryInterface(unk, ref riid, out ppvObject);
+                Marshal.Release(unk);
+                return hr;
+            }
+            catch (Exception ex)
+            {
+                Program.LogWrite("CreateInstance failed: " + ex);
+                return Native.E_FAIL;
+            }
         }
 
         public int LockServer(int fLock)

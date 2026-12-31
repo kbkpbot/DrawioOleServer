@@ -50,6 +50,7 @@
 
 ### 3.4 预览与依赖
 - 预览唯一来源是 draw.io 导出官方 SVG（隐藏 `PreviewRenderer` 或编辑器 `save/export`），再经 SVG.NET 转真矢量 EMF + WMF；自绘 `XmlToSvg` 已删除，导出失败时保留原预览；编辑器 `WM_DESTROY` 时 `ForceRefreshPreview()` 强制重生成。SVG.NET 3.4.8 中文粗体失真由 `RegisterLocalizedFonts()` 动态注册本机中英字体别名解决（勿用描边合成粗体）。
+- OLE 通知严格按 MSDN / DsoFramer 协议（\AdviseHolders.cs\）：\SendOnDataChange\（内部调用 \GetData(CF_METAFILEPICT)\ 供默认处理程序刷新缓存）→ \OnViewChange\ → \SaveObject\ → \SendOnSave\ → \RequestNewObjectLayout\；勿用 \CreateOleAdviseHolder\（STA 对象在 MTA RPC 线程 QI 失败）。
 - 随包依赖缺一不可：`Svg.dll` 3.4.8 (MS-PL)、`ExCSS.dll` 4.2.3、`System.Memory.dll` 4.0.1.2、`System.Runtime.CompilerServices.Unsafe.dll` 4.0.4.1、`System.Numerics.Vectors.dll` 4.1.4.0。缺 `System.Numerics.Vectors` 时 `SvgUnitConverter.Parse` 静默失败，带小数坐标的 `<rect>` 全变 0 导致填充丢失；`PreviewSelfCheck` 启动自检。
 - `IDataObject` 同时提供 `CF_ENHMETAFILE`（真矢量 EMF）与 `CF_METAFILEPICT`（EMF GDI 记录重放为 WMF）；PowerPoint/WPS 保存刷新预览实际请求 `CF_METAFILEPICT`，只给 cf=14 不会更新 `ppt/media/image*.emf`。
 - 每个服务器进程独立 WebView2 user-data 目录 `%TEMP%\drawio-ole-server-wv2-<pid>`；启动与退出时 `Program.CleanupWebView2Temp()` 清理本进程及 owner pid 已退出的陈旧目录。
