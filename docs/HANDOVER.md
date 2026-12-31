@@ -36,6 +36,7 @@
 | `src/DrawioOleServer/PreviewConverter.cs` | SVG 预处理、SVG.NET→EMF、EMF→WMF 记录重放、`PngToEmf` 回退、依赖自检 |
 | `src/DrawioOleServer/PreviewRenderer.cs` | **隐藏离屏 WebView2** 调内嵌 draw.io 导出官方 SVG（首次插入预览的主路径） |
 | `src/DrawioOleServer/EditorWindow.cs` | 独立编辑窗口（静态 WndProc + `hWnd→实例` 映射、owned 顶层窗口、瞬时置顶、共享 WebView2 Environment、`OfflineWebView` 出网白名单） |
+| `src/DrawioOleServer/EditorLanguage.cs` | Windows 显示语言到 draw.io 随包语言资源的映射（`lang=` URL 参数 + WebView2 `Language`） |
 | `src/DrawioOleServer/EmbedBridge.cs` | `embed=1&proto=json` shim 与消息处理（init/load/save/export/exit） |
 | `tests/*.cs` | 6+1 个测试套件：`ComContract`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`RealFileTests` |
 | `LICENSE-Apache-2.0.txt`、`LICENSE-MS-PL.txt`、`LICENSE-MIT.txt`、`NOTICE` | 第三方许可与署名 |

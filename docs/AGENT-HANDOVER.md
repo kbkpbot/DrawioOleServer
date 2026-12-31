@@ -20,7 +20,7 @@
 1. 本文（操作边界与红线）
 2. `docs/HANDOVER.md` §3（不可破坏的约束）与 §6（已知限制）
 3. `docs/acceptance-notes.md`（验收记录与已知限制）
-4. 代码按依赖顺序：`Program.cs` → `ComInterfaces.cs` → `ClassFactory.cs` → `OleObject.cs` → `OleStorage.cs` → `PersistFile.cs` → `EditorWindow.cs` → `EmbedBridge.cs` → `PreviewRenderer.cs` → `PreviewConverter.cs`
+4. 代码按依赖顺序：`Program.cs` → `ComInterfaces.cs` → `ClassFactory.cs` → `OleObject.cs` → `OleStorage.cs` → `PersistFile.cs` → `EditorLanguage.cs` → `EditorWindow.cs` → `EmbedBridge.cs` → `PreviewRenderer.cs` → `PreviewConverter.cs`
 
 ## 3. 不可破坏的约束（红线）
 

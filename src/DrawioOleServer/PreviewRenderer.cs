@@ -92,7 +92,9 @@ namespace DrawioOleServer
                 OfflineWebView.Configure(webview, webapp);
                 s_bridge = new EmbedBridge(webview, null, null);
                 s_bridge.SetInitialXml(OleStorage.DefaultDiagramXml);
-                webview.Navigate("http://" + OfflineWebView.VirtualHost + "/index.html?embed=1&proto=json&spin=1&ui=atlas");
+                webview.Navigate("http://" + OfflineWebView.VirtualHost +
+                    "/index.html?embed=1&proto=json&spin=1&ui=atlas&lang=" +
+                    EditorLanguage.ResolveSystem());
                 s_bridge.WaitForLoad(timeoutMs);
                 s_ready = true;
                 Program.LogWrite("PreviewRenderer ready");

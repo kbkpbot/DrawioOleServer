@@ -67,6 +67,21 @@ static class EditorTests
         RunTests.Assert(!Program.ShouldQuitNowAt(now, now - 60 * ms, 1, 0), "No quit while locked");
         RunTests.Assert(!Program.ShouldQuitNowAt(now, now - 60 * ms, 0, 1), "No quit while editor open");
         Console.WriteLine("  OK idle-exit decision logic");
+
+        // Editor language follows the Windows display language, mapped to bundled draw.io locales.
+        RunTests.Assert(EditorLanguage.Resolve("zh-CN") == "zh", "zh-CN maps to zh");
+        RunTests.Assert(EditorLanguage.Resolve("zh-SG") == "zh", "zh-SG maps to zh");
+        RunTests.Assert(EditorLanguage.Resolve("zh-TW") == "zh-tw", "zh-TW maps to zh-tw");
+        RunTests.Assert(EditorLanguage.Resolve("zh-HK") == "zh-tw", "zh-HK maps to zh-tw");
+        RunTests.Assert(EditorLanguage.Resolve("zh-Hant-TW") == "zh-tw", "zh-Hant maps to zh-tw");
+        RunTests.Assert(EditorLanguage.Resolve("pt-BR") == "pt-br", "pt-BR maps to pt-br");
+        RunTests.Assert(EditorLanguage.Resolve("de-DE") == "de", "de-DE maps to de");
+        RunTests.Assert(EditorLanguage.Resolve("ja-JP") == "ja", "ja-JP maps to ja");
+        RunTests.Assert(EditorLanguage.Resolve("nb-NO") == "no", "nb-NO maps to no");
+        RunTests.Assert(EditorLanguage.Resolve("xx-YY") == "en", "unsupported culture falls back to en");
+        RunTests.Assert(EditorLanguage.Resolve("") == "en", "empty culture falls back to en");
+        Console.WriteLine("  OK editor language mapping (system=" + EditorLanguage.SystemCultureName +
+            " -> " + EditorLanguage.ResolveSystem() + ")");
         return 0;
     }
 }

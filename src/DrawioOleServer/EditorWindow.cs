@@ -151,16 +151,14 @@ namespace DrawioOleServer
                     string userData = Path.Combine(Path.GetTempPath(),
                         "drawio-ole-server-wv2-" + System.Diagnostics.Process.GetCurrentProcess().Id);
                     Directory.CreateDirectory(userData);
+                    var options = new CoreWebView2EnvironmentOptions();
+                    options.Language = EditorLanguage.SystemCultureName;
                     // Optional diagnostics hook for offline verification (off by default).
-                    CoreWebView2EnvironmentOptions options = null;
                     string netlog = Environment.GetEnvironmentVariable("DRAWIO_OLE_DIAG") == "1"
                         ? Environment.GetEnvironmentVariable("DRAWIO_OLE_NETLOG") : null;
                     if (!string.IsNullOrEmpty(netlog))
-                    {
-                        options = new CoreWebView2EnvironmentOptions();
                         options.AdditionalBrowserArguments =
                             "--log-net-log=\"" + netlog + "\" --net-log-capture-mode=Default";
-                    }
                     s_env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, options));
                 }
                 return s_env;
@@ -337,7 +335,9 @@ namespace DrawioOleServer
                 m_closeHandler = (s, e) => Program.PostSta(() => CloseIfOwner(m_owner));
                 webview.WindowCloseRequested += m_closeHandler;
                 m_bridge = new EmbedBridge(webview, m_owner, () => CloseIfOwner(m_owner));
-                string url = "http://" + OfflineWebView.VirtualHost + "/index.html?embed=1&proto=json&spin=1&ui=atlas&saveAndExit=1";
+                string url = "http://" + OfflineWebView.VirtualHost +
+                    "/index.html?embed=1&proto=json&spin=1&ui=atlas&saveAndExit=1&lang=" +
+                    EditorLanguage.ResolveSystem();
                 Program.LogWrite("Navigating to " + url);
                 webview.Navigate(url);
             }
