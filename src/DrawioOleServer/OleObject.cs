@@ -29,6 +29,8 @@ namespace DrawioOleServer
         Native.SIZE m_contentExtent = EditorCanvas.DefaultExtent;
         bool m_extentFromContainer;
         string m_lastPreviewXml;
+        bool m_notifyPending;
+        bool m_layoutPending;
 
         public DrawioOleObject()
         {
@@ -55,15 +57,21 @@ namespace DrawioOleServer
         public void UpdateContentExtentPx(double widthPx, double heightPx)
         {
             Native.SIZE natural = EditorCanvas.ExtentFromBoundsPx(widthPx, heightPx);
-            lock (m_sync)
+            lock (m_sync) ApplyContentExtent(natural);
+        }
+
+        void ApplyContentExtent(Native.SIZE natural)
+        {
+            m_contentExtent = natural;
+            // Content size wins whenever the diagram itself changes; later container SetExtent
+            // calls (manual resizing) can still override it until the next content edit.
+            if (m_extent.cx != natural.cx || m_extent.cy != natural.cy)
             {
-                m_contentExtent = natural;
-                if (!m_extentFromContainer)
-                {
-                    m_extent = natural;
-                    m_data.ExtentHimetric = natural;
-                }
+                m_extent = natural;
+                m_data.ExtentHimetric = natural;
+                m_layoutPending = true;
             }
+            m_extentFromContainer = false;
         }
 
         // Always regenerate the vector preview through the bundled draw.io renderer.
@@ -71,11 +79,14 @@ namespace DrawioOleServer
         public void ForceRefreshPreview()
         {
             string xml;
-            bool alreadyNotified;
+            bool notify;
             lock (m_sync)
             {
                 xml = m_data.Xml ?? OleStorage.DefaultDiagramXml;
-                alreadyNotified = xml == m_lastPreviewXml;
+                // On Save & Exit, the save event intentionally deferred notification until the
+                // editor window is gone; deliver it now so PowerPoint refreshes immediately.
+                notify = m_notifyPending || xml != m_lastPreviewXml;
+                m_notifyPending = false;
             }
             string svg = PreviewRenderer.RenderSvg(xml, 15000);
             if (string.IsNullOrWhiteSpace(svg))
@@ -88,12 +99,9 @@ namespace DrawioOleServer
                 RebuildPreview(svg, null);
                 m_lastPreviewXml = xml;
             }
-            // Avoid a second OnViewChange/OnDataChange burst on Save & Exit: containers such as
-            // PowerPoint coalesce view notifications with a multi-second timer, so a duplicate
-            // notification would delay the visible preview refresh.
-            if (!alreadyNotified) NotifyChanged();
+            if (notify) NotifyChanged();
             Program.LogWrite("ForceRefreshPreview: regenerated vector preview from draw.io (" +
-                svg.Length + " chars, notify=" + (!alreadyNotified) + ")");
+                svg.Length + " chars, notify=" + notify + ")");
         }
 
         internal void UpdateFromDrawioXml(string xml)
@@ -114,14 +122,7 @@ namespace DrawioOleServer
             }
             PreviewResult r = m_preview.Convert(svg, m_data.PreviewPng, m_extent);
             if (r.WidthPx > 0 && r.HeightPx > 0)
-            {
-                m_contentExtent = EditorCanvas.ExtentFromBoundsPx(r.WidthPx, r.HeightPx);
-                if (!m_extentFromContainer)
-                {
-                    m_extent = m_contentExtent;
-                    m_data.ExtentHimetric = m_extent;
-                }
-            }
+                ApplyContentExtent(EditorCanvas.ExtentFromBoundsPx(r.WidthPx, r.HeightPx));
             m_data.PreviewEmf = r.Emf;
             m_emf = r.Emf;
             m_wmf = r.Wmf;
@@ -132,7 +133,7 @@ namespace DrawioOleServer
             return data != null && data.Length > 108 && data[0] == 0x01 && data[1] == 0x00 && data[2] == 0x00 && data[3] == 0x00;
         }
 
-        public void ApplyEditorResult(string xml, string svg, byte[] png)
+        public void ApplyEditorResult(string xml, string svg, byte[] png, bool notify = true)
         {
             lock (m_sync)
             {
@@ -142,8 +143,9 @@ namespace DrawioOleServer
                 m_data.ModifiedUtc = DateTime.UtcNow;
                 m_dirty = true;
                 m_lastPreviewXml = m_data.Xml;
+                m_notifyPending = !notify;
             }
-            NotifyChanged();
+            if (notify) NotifyChanged();
         }
 
         void NotifyChanged()
@@ -152,6 +154,7 @@ namespace DrawioOleServer
             IOleClientSite site;
             byte[] wmf;
             Native.SIZE extent;
+            bool layoutPending;
             lock (m_sync)
             {
                 sinks = new IAdviseSink[m_advises.Values.Count];
@@ -159,12 +162,19 @@ namespace DrawioOleServer
                 site = m_site;
                 wmf = m_wmf;
                 extent = m_contentExtent;
+                layoutPending = m_layoutPending;
+                m_layoutPending = false;
             }
             // Persist the object first, then push the refreshed metafile directly to
             // advise sinks. Relying on OnViewChange alone does not refresh the cached
             // picture in PowerPoint/WPS when the editor closes immediately (Save & Exit).
             try { if (site != null) site.SaveObject(); }
             catch (Exception ex) { Program.LogWrite("SaveObject failed: " + ex.Message); }
+            if (layoutPending)
+            {
+                try { if (site != null) site.RequestNewObjectLayout(); }
+                catch (Exception ex) { Program.LogWrite("RequestNewObjectLayout failed: " + ex.Message); }
+            }
             foreach (IAdviseSink sink in sinks)
             {
                 if (wmf != null && wmf.Length > 0)

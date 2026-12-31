@@ -10,12 +10,13 @@ static class EditPropagationTests
     sealed class Site : IOleClientSite
     {
         public int SaveCalls;
+        public int LayoutCalls;
         public int SaveObject() { Interlocked.Increment(ref SaveCalls); return Native.S_OK; }
         public int GetMoniker(uint a, uint b, out IntPtr p) { p = IntPtr.Zero; return Native.E_NOTIMPL; }
         public int GetContainer(out IntPtr p) { p = IntPtr.Zero; return Native.E_NOTIMPL; }
         public int ShowObject() { return Native.S_OK; }
         public int OnShowWindow(int f) { return Native.S_OK; }
-        public int RequestNewObjectLayout() { return Native.S_OK; }
+        public int RequestNewObjectLayout() { Interlocked.Increment(ref LayoutCalls); return Native.S_OK; }
     }
 
     sealed class Sink : IAdviseSink
@@ -87,6 +88,9 @@ static class EditPropagationTests
         RunTests.Assert(obj.ExtentFromContainer && obj.Extent.cx == 20000,
             "Explicit container SetExtent is respected");
         RunTests.Assert(obj.ContentExtent.cx != 20000, "Natural content extent retained for aspect fit");
+        obj.UpdateContentExtentPx(400, 300);
+        RunTests.Assert(obj.Extent.cx != 20000 && obj.Extent.cx == obj.ContentExtent.cx,
+            "Content edit restores content-adaptive extent");
 
         const string editScript = @"(function(){
             try {

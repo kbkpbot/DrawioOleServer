@@ -225,8 +225,10 @@ namespace DrawioOleServer
                             m_pngReady.Set();
                             return;
                         }
-                        if (m_owner != null) m_owner.ApplyEditorResult(m_xml, m_svg, png);
-                        Program.LogWrite("EDITOR SAVED: xml=" + (m_xml == null ? 0 : m_xml.Length) + " svg=" + (m_svg == null ? 0 : m_svg.Length) + " png=" + png.Length);
+                        if (m_owner != null) m_owner.ApplyEditorResult(m_xml, m_svg, png, !m_pendingClose);
+                        Program.LogWrite("EDITOR SAVED: xml=" + (m_xml == null ? 0 : m_xml.Length) +
+                            " svg=" + (m_svg == null ? 0 : m_svg.Length) + " png=" + png.Length +
+                            " deferNotify=" + m_pendingClose);
                         bool close = m_pendingClose || m_requestedSaveOnExit;
                         m_pendingClose = false; m_requestedSaveOnExit = false;
                         if (close)
