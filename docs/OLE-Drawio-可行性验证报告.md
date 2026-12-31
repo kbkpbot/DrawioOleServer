@@ -35,7 +35,7 @@
 
 验证目标：C# 进程外 COM/OLE 本地服务器能否被真实 PowerPoint 插入、双击就地激活，并在 Office 文档窗口内用 WebView2 加载本地 draw.io。
 
-原型为一次性验证品，放在 `C:\Users\DDT\AppData\Local\Temp\opencode\ole-spike\`，**不属于正式代码**；测试注册表项已清除，`E:\OLE` 仓库未引入原型文件。
+原型为一次性验证品，放在 `%TEMP%\ole-spike\`，**不属于正式代码**；测试注册表项已清除，正式仓库未引入原型文件。
 
 ### 4.1 已验证通过的链路
 
@@ -126,7 +126,7 @@
 
 ## 8. 第二轮可行性验证（独立窗口 + 官方 embed 协议 + EMF 预览 + 保存回流）：通过
 
-在临时目录 `C:\Users\DDT\AppData\Local\Temp\opencode\ole-spike2\` 另建一次性原型（可丢弃，测试注册表项已清除），验证 Visio 式目标形态的关键链路。
+在临时目录 `%TEMP%\ole-spike2\` 另建一次性原型（可丢弃，测试注册表项已清除），验证 Visio 式目标形态的关键链路。
 
 ### 8.1 已验证通过的链路
 

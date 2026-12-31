@@ -40,7 +40,7 @@
 | `src/DrawioOleServer/EditorCanvas.cs` | 从 draw.io 内容 bounds/SVG 尺寸推导 OLE 自然尺寸（HIMETRIC）与等比居中适配 |
 | `src/DrawioOleServer/EmbedBridge.cs` | `embed=1&proto=json` shim 与消息处理（init/load/save/export/exit） |
 | `tests/*.cs` | 6+1 个测试套件：`ComContract`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`RealFileTests` |
-| `LICENSE-Apache-2.0.txt`、`LICENSE-MS-PL.txt`、`LICENSE-MIT.txt`、`NOTICE` | 第三方许可与署名 |
+| `LICENSE`、`LICENSE-MS-PL.txt`、`LICENSE-MIT.txt`、`NOTICE` | 项目许可与第三方许可/署名 |
 | `scripts/_sample.ps1` / `verify-offline.ps1` | 确定性样本选择 / 离线配置与许可文件校验 |
 
 ## 3. 关键决策与不可破坏的约束
@@ -127,7 +127,7 @@ Invoke-TestSuite @('all')
 - `register.ps1` 首次注册前把 `.drawio` 原关联备份到 `%LOCALAPPDATA%\DrawioOleServerAssoc\drawio-assoc-{user,machine}.json`，反注册/卸载按备份恢复，不再删除整个 `.drawio` 键；`install.ps1` 复用 `register.ps1`，消除重复注册表逻辑；`acceptance.ps1` 用 `try/finally` 恢复验收前的注册状态。
 - 服务端日志改到 `%LOCALAPPDATA%\DrawioOleServer\drawio-ole-server.log`，行首含 `[pid:tid]`、2 MB 轮转、进程内锁 + 跨进程命名 Mutex `Local\DrawioOleServerLog`；`test-ppt-edit.ps1` 仅校验本次新增且匹配本次存活 pid 的日志，避免旧日志假阳性。
 - `scripts/_test-run.ps1` 的 `Invoke-TestSuite` 使用 .NET `Process` 可靠读取退出码，180 秒超时后强杀 Tests.exe 与新启动的服务器进程，并同时校验 `ALL PASS`；`test-clipboard.ps1` 与 `acceptance.ps1` 均改走该辅助函数。
-- `scripts/_sample.ps1` 统一优选文件名仅含一个点的 `.drawio` 样本（规避 WPS 多点号文件名缺陷）；多项验收脚本去掉硬编码 `E:\OLE` 并补齐弱断言。
+- `scripts/_sample.ps1` 统一优选文件名仅含一个点的 `.drawio` 样本（规避 WPS 多点号文件名缺陷）；多项验收脚本去掉硬编码仓库路径并补齐弱断言。
 
 ## 5. 验收基线
 

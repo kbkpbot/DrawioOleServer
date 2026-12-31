@@ -2,6 +2,12 @@ out/
 vendor/
 webapp/
 .superpowers/
+.workbuddy/
+.vs/
+bin/
+obj/
+*.user
+*.suo
+*.nupkg
 *.drawio
 *.pptx
-.workbuddy/

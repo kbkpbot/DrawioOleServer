@@ -21,7 +21,7 @@ $srcText = [IO.File]::ReadAllText($src)
 if ($srcText -notmatch 'AddWebResourceRequestedFilter' -or $srcText -notmatch 'CreateWebResourceResponse') {
   throw 'WebView2 external request blocker missing'
 }
-foreach ($n in @('NOTICE', 'LICENSE-Apache-2.0.txt', 'LICENSE-MS-PL.txt', 'LICENSE-MIT.txt')) {
+foreach ($n in @('NOTICE', 'LICENSE', 'LICENSE-MS-PL.txt', 'LICENSE-MIT.txt')) {
   if (-not (Test-Path (Join-Path $root $n))) { throw "Missing license file $n" }
 }
 Write-Host 'OFFLINE CHECK OK'

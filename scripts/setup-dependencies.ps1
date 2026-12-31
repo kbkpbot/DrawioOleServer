@@ -1,10 +1,36 @@
+param([string]$Asar, [string]$VisualStudio)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $vendor = Join-Path $root 'vendor'; New-Item -ItemType Directory -Force $vendor | Out-Null
 $webapp = Join-Path $root 'webapp'; New-Item -ItemType Directory -Force $webapp | Out-Null
 
 # 1) Extract draw.io webapp from asar (16-byte prefix + JSON header)
-$asar = 'C:\Program Files\draw.io\resources\app.asar'
+function Find-DrawioAsar {
+  $candidates = @(
+    (Join-Path $env:ProgramFiles 'draw.io\resources\app.asar'),
+    (Join-Path ${env:ProgramFiles(x86)} 'draw.io\resources\app.asar'),
+    (Join-Path $env:LOCALAPPDATA 'Programs\draw.io\resources\app.asar')
+  )
+  $cmd = Get-Command drawio.exe -ErrorAction SilentlyContinue
+  if ($cmd) { $candidates += (Join-Path (Split-Path $cmd.Source -Parent) 'resources\app.asar') }
+  foreach ($p in $candidates) { if ($p -and (Test-Path $p)) { return $p } }
+  throw 'draw.io Desktop app.asar not found. Install draw.io Desktop or pass -Asar <path-to-app.asar>.'
+}
+function Find-VisualStudio {
+  if ($VisualStudio -and (Test-Path $VisualStudio)) { return $VisualStudio }
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if (Test-Path $vswhere) {
+    $path = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+    if ($path) { return $path }
+  }
+  foreach ($edition in @('Community', 'Professional', 'Enterprise', 'BuildTools')) {
+    $candidate = Join-Path $env:ProgramFiles "Microsoft Visual Studio\2022\$edition"
+    if (Test-Path $candidate) { return $candidate }
+  }
+  throw 'Visual Studio not found. Install VS 2022 or pass -VisualStudio <path>.'
+}
+$asar = if ($Asar) { $Asar } else { Find-DrawioAsar }
+if (-not (Test-Path $asar)) { throw "app.asar not found: $asar" }
 $py = @"
 import json, os
 p = r'$asar'; out = r'$webapp'
@@ -68,7 +94,11 @@ Get-NugetDll 'excss' '4.2.3' 'lib/net48/ExCSS.dll' 'ExCSS.dll' 'f86616ea8327107f
 Get-NugetDll 'system.memory' '4.5.5' 'lib/net461/System.Memory.dll' 'System.Memory.dll' 'bf3fb84664f4097f1a8a9bc71a51dcf8cf1a905d4080a4d290da1730866e856f'
 Get-NugetDll 'system.runtime.compilerservices.unsafe' '4.5.3' 'lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.dll' 'System.Runtime.CompilerServices.Unsafe.dll' 'bfc8f02a96934786ca5a0514a3b657021c12542e215e94b78fdcc74bfeffe3d3'
 Get-NugetDll 'system.numerics.vectors' '4.5.0' 'lib/net46/System.Numerics.Vectors.dll' 'System.Numerics.Vectors.dll' '1d3ef8698281e7cf7371d1554afef5872b39f96c26da772210a33da041ba1183'
-$vs = 'C:\Program Files\Microsoft Visual Studio\2022\Community'
-Copy-Item "$vs\Common7\IDE\PrivateAssemblies\Microsoft.Web.WebView2.Core.dll" $vendor -Force
-Copy-Item "$vs\Common7\IDE\CommonExtensions\Microsoft\Markdown\runtimes\win-x64\native\WebView2Loader.dll" $vendor -Force
+$vs = Find-VisualStudio
+$coreDll = Join-Path $vs 'Common7\IDE\PrivateAssemblies\Microsoft.Web.WebView2.Core.dll'
+$loaderDll = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\Markdown\runtimes\win-x64\native\WebView2Loader.dll'
+if (-not (Test-Path $coreDll)) { throw "WebView2 Core interop DLL not found: $coreDll" }
+if (-not (Test-Path $loaderDll)) { throw "WebView2Loader.dll not found: $loaderDll" }
+Copy-Item $coreDll $vendor -Force
+Copy-Item $loaderDll $vendor -Force
 Get-ChildItem $vendor | Select-Object Name, Length

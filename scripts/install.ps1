@@ -16,7 +16,7 @@ Copy-Item (Join-Path $root 'out\DrawioOleServer.exe') $dest -Force
 Copy-Item (Join-Path $root 'out\*.dll') $dest -Force
 Copy-Item (Join-Path $root 'out\webapp') $dest -Recurse -Force
 Copy-Item (Join-Path $root 'NOTICE') $dest -Force
-Copy-Item (Join-Path $root 'LICENSE-Apache-2.0.txt') $dest -Force
+Copy-Item (Join-Path $root 'LICENSE') $dest -Force
 Copy-Item (Join-Path $root 'LICENSE-MS-PL.txt') $dest -Force
 Copy-Item (Join-Path $root 'LICENSE-MIT.txt') $dest -Force
 & (Join-Path $root 'scripts\register.ps1') -Machine:$Machine

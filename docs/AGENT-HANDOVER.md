@@ -6,7 +6,7 @@
 
 ## 1. 一分钟概览
 
-项目在 `E:/OLE`，是 Windows 进程外 OLE 本地服务器（C# / .NET Framework 4.8 / x64，WebView2 + 解包的 draw.io webapp 24.2.5），让 draw.io 图形像 Visio 对象一样嵌入 Word / PowerPoint / WPS：未激活态显示缓存的真矢量 EMF 预览，双击弹出独立离线编辑窗口，保存后 XML 与预览回流到 OLE 复合文档。
+项目在 `<repo>`，是 Windows 进程外 OLE 本地服务器（C# / .NET Framework 4.8 / x64，WebView2 + 解包的 draw.io webapp 24.2.5），让 draw.io 图形像 Visio 对象一样嵌入 Word / PowerPoint / WPS：未激活态显示缓存的真矢量 EMF 预览，双击弹出独立离线编辑窗口，保存后 XML 与预览回流到 OLE 复合文档。
 
 当前仓库状态：
 
@@ -116,5 +116,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 
 - 服务端日志：`%LOCALAPPDATA%\DrawioOleServer\drawio-ole-server.log`（行首 `[pid:tid]`，2 MB 轮转 `.1`）。排查关闭重开、WebView2 初始化失败、出网拦截先看 `BLOCKED external`、`EXE START/EXIT`、`WebView2 temp cleanup`。
 - 测试输出：`%TEMP%\drawio-ole-test-stdout.log` 与 `drawio-ole-test-stderr.log`。
-- 卡住/孤儿进程：先查 `Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe' OR Name='DrawioOleServer.Tests.exe'"`，只终止 `E:\OLE\out\*` 下的进程；`acceptance.ps1` 启动前也会清理。
+- 卡住/孤儿进程：先查 `Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe' OR Name='DrawioOleServer.Tests.exe'"`，只终止 `<repo>\out\*` 下的进程；`acceptance.ps1` 启动前也会清理。
 - 出现 `REGDB_E_CLASSNOTREG` 先跑 `verify-registry.ps1` 查 `InprocHandler32` 与 `PersistentHandler`；出现 `0x80070578` 查 `s_pendingClose` 排空；出现 `0x80070005`/空白预览查 `System.Numerics.Vectors.dll` 与 `PreviewSelfCheck`。

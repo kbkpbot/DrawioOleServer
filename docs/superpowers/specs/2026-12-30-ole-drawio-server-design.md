@@ -210,7 +210,7 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 
 ## 8. 安装、安全与分发
 
-- 安装目录包含：`DrawioOleServer.exe`、解包的 `webapp/`（约 72 MB，来自 draw.io Desktop v24.2.5 Apache-2.0）、`WebView2Loader.dll`、`Microsoft.Web.WebView2.Core.dll`、预览转换依赖（`Svg.dll` MS-PL、`ExCSS.dll`、`System.Memory.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`System.Numerics.Vectors.dll`）、`NOTICE` 与 `LICENSE-Apache-2.0.txt` / `LICENSE-MS-PL.txt` / `LICENSE-MIT.txt`。`setup-dependencies.ps1` 对 5 个 NuGet DLL 做固定 SHA256 校验。
+- 安装目录包含：`DrawioOleServer.exe`、解包的 `webapp/`（约 72 MB，来自 draw.io Desktop v24.2.5 Apache-2.0）、`WebView2Loader.dll`、`Microsoft.Web.WebView2.Core.dll`、预览转换依赖（`Svg.dll` MS-PL、`ExCSS.dll`、`System.Memory.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`System.Numerics.Vectors.dll`）、`NOTICE` 与 `LICENSE` / `LICENSE-MS-PL.txt` / `LICENSE-MIT.txt`。`setup-dependencies.ps1` 对 5 个 NuGet DLL 做固定 SHA256 校验。
 - 注册：安装器写 `HKLM\Software\Classes`；若以普通用户运行，可回退到 `HKCU\Software\Classes`（COM 同样识别）。`register.ps1` 首次注册前备份 `.drawio` 原关联，卸载时按 CLSID 与 ProgID 精确清理并恢复原关联，不删除用户既有文件类型键。
 - 位数：默认 x64；若目标环境存在 32 位 Office，另编译 x86 版本并按 Office 位数安装（进程外 COM 跨位数可通信，但本地服务器与加载的 WebView2Loader 位数需一致）。
 - 虚拟主机名映射只暴露安装目录内的 `webapp` 静态文件，无网络监听端口；编辑器 URL 由本地构造，不接受外部输入。

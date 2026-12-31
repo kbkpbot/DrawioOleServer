@@ -3,8 +3,35 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $out = Join-Path $root 'out'
 New-Item -ItemType Directory -Force $out | Out-Null
-$ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2'
-$csc = 'C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\Roslyn\csc.exe'
+
+# Discover Visual Studio / Roslyn without hardcoding an edition or install path.
+function Find-VisualStudio {
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if (Test-Path $vswhere) {
+    $path = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+    if ($path) { return $path }
+  }
+  foreach ($edition in @('Community', 'Professional', 'Enterprise', 'BuildTools')) {
+    $candidate = Join-Path $env:ProgramFiles "Microsoft Visual Studio\2022\$edition"
+    if (Test-Path $candidate) { return $candidate }
+  }
+  throw 'Visual Studio with MSBuild/Roslyn not found. Install VS 2022 (any edition) with .NET desktop build tools.'
+}
+function Find-ReferenceAssemblies {
+  $base = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies\Microsoft\Framework\.NETFramework'
+  foreach ($ver in @('v4.7.2', 'v4.8', 'v4.8.1')) {
+    $p = Join-Path $base $ver
+    if (Test-Path (Join-Path $p 'mscorlib.dll')) { return $p }
+  }
+  throw '.NET Framework 4.7.2+ reference assemblies not found. Install the .NET Framework 4.8 Developer Pack.'
+}
+
+$vs = Find-VisualStudio
+$ref = Find-ReferenceAssemblies
+$csc = Join-Path $vs 'MSBuild\Current\Bin\Roslyn\csc.exe'
+if (-not (Test-Path $csc)) { $csc = Join-Path $vs 'MSBuild\15.0\Bin\Roslyn\csc.exe' }
+if (-not (Test-Path $csc)) { throw "Roslyn csc.exe not found under $vs" }
+
 $common = @('/nologo', '/nostdlib+', '/platform:x64',
   "/r:$ref\mscorlib.dll", "/r:$ref\System.dll", "/r:$ref\System.Core.dll",
   "/r:$ref\System.Drawing.dll", "/r:$ref\System.Web.Extensions.dll", "/r:$ref\System.Xml.Linq.dll",

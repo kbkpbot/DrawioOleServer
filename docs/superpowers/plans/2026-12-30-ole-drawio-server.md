@@ -39,7 +39,7 @@
 ## 文件结构
 
 ```
-E:\OLE\
+<repo>\
   build.ps1                                   # 编译服务器与测试程序
   scripts\
     setup-dependencies.ps1                    # 解包 draw.io webapp + 下载/提取 vendor DLL
