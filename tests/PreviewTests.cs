@@ -69,16 +69,32 @@ static class PreviewTests
         }
         Console.WriteLine("  OK decimal SVG coordinates render fill");
 
-        // Regression: style values must be escaped before being embedded in SVG attributes
-        string hostileXml = "<mxfile><diagram><mxGraphModel><root>" +
-            "<mxCell id=\"2\" value=\"A\" style=\"fillColor=#fff&quot; onload=&quot;alert(1);rounded=1;\" vertex=\"1\" parent=\"1\">" +
-            "<mxGeometry x=\"10\" y=\"10\" width=\"100\" height=\"50\" as=\"geometry\"/></mxCell>" +
-            "</root></mxGraphModel></diagram></mxfile>";
-        string escapedSvg = SvgNetPreviewConverter.XmlToSvg(hostileXml);
-        var parsed = System.Xml.Linq.XDocument.Parse(escapedSvg);
-        var rect = System.Linq.Enumerable.First(parsed.Descendants(), e => e.Name.LocalName == "rect");
-        RunTests.Assert(rect.Attribute("onload") == null, "XmlToSvg escapes style values");
-        Console.WriteLine("  OK XmlToSvg attribute escaping");
+        // Regression: SVG.NET must resolve draw.io's Romanized CJK font names to the localized
+        // GDI+ family, otherwise Chinese bold labels fall back to Microsoft Sans Serif (thin).
+        SvgNetPreviewConverter.RegisterLocalizedFonts();
+        bool aliasFound = false;
+        foreach (var group in Svg.SvgFontManager.LocalizedFamilyNames)
+            foreach (var name in group)
+                if (string.Equals(name, "Microsoft YaHei", StringComparison.OrdinalIgnoreCase)) aliasFound = true;
+        RunTests.Assert(aliasFound, "Microsoft YaHei alias registered");
+        string boldSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"260\" height=\"60\">" +
+            "<text x=\"10\" y=\"25\" fill=\"#333333\" font-family=\"Microsoft YaHei\" font-size=\"15px\" font-weight=\"bold\">\u7CFB\u7EDF\u8BBE\u7F6E</text>" +
+            "<text x=\"10\" y=\"50\" fill=\"#333333\" font-family=\"Microsoft YaHei\" font-size=\"15px\">\u7CFB\u7EDF\u8BBE\u7F6E</text></svg>";
+        int bw, bh;
+        var boldDoc = SvgNetPreviewConverter.PreprocessSvg(boldSvg, out bw, out bh);
+        using (var bb = new Bitmap(bw, bh))
+        using (var bg = Graphics.FromImage(bb))
+        {
+            bg.Clear(Color.White);
+            boldDoc.Draw(bg, new SizeF(bw, bh));
+            int upper = 0, lower = 0;
+            for (int y = 5; y < 32; y++) for (int x = 8; x < 100; x++)
+                if (bb.GetPixel(x, y).R < 128) upper++;
+            for (int y = 32; y < 58; y++) for (int x = 8; x < 100; x++)
+                if (bb.GetPixel(x, y).R < 128) lower++;
+            RunTests.Assert(upper > lower * 1.15, "Bold CJK label renders heavier (" + upper + " vs " + lower + ")");
+        }
+        Console.WriteLine("  OK localized CJK font aliases preserve bold weight");
 
         // Regression: negative viewBox origin must be preserved, not clipped to (0,0)
         string offsetSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -20 100 50\">" +

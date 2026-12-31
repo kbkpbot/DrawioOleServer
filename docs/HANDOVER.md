@@ -69,7 +69,8 @@
 - 不要退回依赖 `IOleObject::Close` 的引用计数——Office/WPS 关闭文档时通常不调用 `Close`，会导致服务器永不退出。
 
 ### 3.4 预览与格式（关键取舍）
-- **首次插入/保存预览主路径**：`PreviewRenderer` 用隐藏离屏 WebView2 加载同一份 draw.io webapp（`embed=1&proto=json`），直接让 draw.io 导出官方 SVG，再经 SVG.NET 转真矢量 EMF + WMF。这消除了手写 `XmlToSvg` 的所有保真问题（圆形、椭圆、三角形、圆角、连线 z-order）。`XmlToSvg` 仅作隐藏渲染不可用时的降级回退。
+- **预览唯一来源**：全部由 draw.io 导出官方 SVG（隐藏 `PreviewRenderer` 或编辑器 `save/export` 事件），再经 SVG.NET 转真矢量 EMF + WMF；已彻底移除自绘 `XmlToSvg` 与 `DefaultDiagramSvg` 回退，导出失败时保留原预览并记录日志。编辑窗口 `WM_DESTROY` 时调用 `ForceRefreshPreview()` 强制重生成预览。
+- **SVG.NET 中文字体别名**：Windows GDI+ 对中文字体只暴露本地化名（如「微软雅黑」），而 draw.io SVG 用 `Microsoft YaHei`；SVG.NET 3.4.8 仅内置日文别名，导致中文回退到 `Microsoft Sans Serif` 丢失粗体。`SvgNetPreviewConverter.RegisterLocalizedFonts()` 启动时遍历 `FontFamily.Families`，按 `GetName(0x0409/0x0804)` 动态注册所有本机中英别名到 `SvgFontManager.LocalizedFamilyNames`，并补充常见 macOS/Linux CJK 别名映射。
 - **必须随包依赖**（缺一不可）：`Svg.dll` 3.4.8 (MS-PL)、`ExCSS.dll` 4.2.3、`System.Memory.dll` 4.0.1.2、`System.Runtime.CompilerServices.Unsafe.dll` 4.0.4.1、**`System.Numerics.Vectors.dll` 4.1.4.0**。缺 `System.Numerics.Vectors` 时 `SvgUnitConverter.Parse` 静默失败，带小数坐标的 `<rect>` 全变 0 导致填充丢失；`PreviewSelfCheck` 在启动时逐项校验。
 - `PreprocessSvg` 移除 `<foreignObject>` 与末尾 `Text is not SVG` 的 `<switch>`，让 `<text>` 回退分支参与渲染；显式设置像素 `Width/Height/ViewBox`。
 - `IDataObject` 同时提供 `CF_ENHMETAFILE`（真矢量 EMF）与 `CF_METAFILEPICT`（用 `EnumEnhMetaFile` + `PlayEnhMetaFileRecord` 将 EMF GDI 记录重放为经典 WMF）。**PowerPoint/WPS 保存刷新预览实际请求的是 cf=3 `CF_METAFILEPICT`**，只提供 cf=14 不会更新 `ppt/media/image*.emf`。

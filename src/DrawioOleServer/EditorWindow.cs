@@ -391,6 +391,12 @@ namespace DrawioOleServer
                 CoreWebView2Controller controller = m_controller;
                 m_controller = null;
                 QueueControllerClose(controller);
+                // Force a fresh draw.io-exported vector preview when the editor exits,
+                // regardless of whether the user used Save & Exit or just closed the window.
+                Program.PostSta(() => {
+                    try { m_owner.ForceRefreshPreview(); }
+                    catch (Exception ex) { Program.LogWrite("ForceRefreshPreview failed: " + ex.Message); }
+                });
                 Program.CheckExitNow();
                 return IntPtr.Zero;
             }

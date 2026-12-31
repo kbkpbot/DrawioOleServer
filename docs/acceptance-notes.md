@@ -15,7 +15,7 @@
 | 重开与只读存储 | 自定义 XML 模拟编辑后保存至 OLE 流，从只读 `IStorage` 重开后 XML 与 6504 字节真矢量 EMF、WMF 均保留；根存储 CLSID 已写入；`OLEIVERB_SHOW` 不弹编辑窗 |
 | 安装 | `scripts/install.ps1` 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`，随附完整 Apache-2.0 / MS-PL / MIT 许可文本，注册校验通过；卸载清理通过 |
 | WPS 演示插入 | 注册 `.drawio` PersistentHandler 后，WPS `KWPP.Application` 直接插入 `.drawio` 得到 `progId=DrawioOle.Document`、`showAsIcon=0`、矢量 EMF 预览；深色块文字自动转白 |
-| 首次插入预览保真 | 改用隐藏离屏 WebView2 调用内嵌 draw.io 编辑器导出官方 SVG（`PreviewRenderer`），再转矢量 EMF；不再手写 mxGraph 近似，圆形/椭圆/三角形/圆角/图层顺序/文字全部与 draw.io 一致（`out/train-ppt.png`、`out/realfile-preview.png` 已目视核对）；仅在隐藏渲染不可用时回退 `XmlToSvg` |
+| 首次插入预览保真 | 全部预览由 draw.io 导出官方 SVG（隐藏 `PreviewRenderer` 或编辑器 `save/export`），再转真矢量 EMF/WMF；已彻底删除自绘 `XmlToSvg` 与 `DefaultDiagramSvg` 兜底，导出失败保留原预览；编辑窗口退出时 `ForceRefreshPreview()` 强制重生成。中文粗体清晰度通过 `RegisterLocalizedFonts()` 动态注册本机中英字体别名（如 `Microsoft YaHei→微软雅黑`，本机自动覆盖 28 个双语字体族）解决，与 draw.io 原生 PNG 目视一致且保持矢量 |
 | WPS 文件名限制 | WPS 对文件名含多个 `.` 的 `.drawio`（如 `图1.15_模型火车控制系统.drawio`）在「由文件创建」时报「无法创建对象，请确认对象已在系统注册表中注册」，且不启动 COM 服务器；同一文件改名为 `图1-15_模型火车控制系统.drawio`（去掉额外点号）后 WPS 正常插入 `DrawioOle.Document`。PowerPoint 无此问题，属 WPS 自身文件名解析缺陷 |
 | 编辑器右上角 X 关闭 | 交由 `DefWindowProc` 正常处理 `WM_CLOSE → DestroyWindow`，在 `WM_DESTROY` 中移除实例并以异步消息释放 WebView2 Controller；禁用 JS 默认对话框防止 `beforeunload` 卡死；PPT 与 WPS 的 `SC_CLOSE` 及真实鼠标点 X 测试均通过 |
 | 关闭后再次双击 | 修复四个根因：① 窗口类 `WndProc` 改为静态回调 + `hWnd→实例` 映射（原实现所有窗口共用首个实例，关闭时删错映射项）；② 服务器退出改为基于「最后活动时间」的 30 秒空闲退出（不再依赖容器是否调用 `IOleObject::Close`），处理退出消息前二次校验活动时间戳以消除竞态；③ 每个服务器进程使用独立 WebView2 profile 目录；④ 编辑器窗口为容器拥有的顶层窗口且瞬时置顶。PPT 与 WPS 的「打开→点 X→再双击」测试均通过 |

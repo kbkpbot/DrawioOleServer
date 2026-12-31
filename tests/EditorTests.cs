@@ -39,7 +39,7 @@ static class EditorTests
 
         // Reopen the same object after closing via X, with modified content
         string modXml = obj.DiagramXml.Replace("Hello draw.io OLE", "Reopened Diagram");
-        obj.SimulateEditorSave(modXml);
+        obj.UpdateFromDrawioXml(modXml);
         ((IOleObject)obj).DoVerb(Native.OLEIVERB_PRIMARY, IntPtr.Zero, null, 0, IntPtr.Zero, IntPtr.Zero);
         for (int i = 0; i < 50 && !EditorWindow.IsOpen(obj); i++) System.Threading.Thread.Sleep(100);
         RunTests.Assert(EditorWindow.IsOpen(obj), "Editor should reopen on second DoVerb(PRIMARY)");

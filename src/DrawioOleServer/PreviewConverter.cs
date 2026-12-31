@@ -35,6 +35,7 @@ namespace DrawioOleServer
             Check("System.Memory, Version=4.0.1.2");
             Check("System.Runtime.CompilerServices.Unsafe, Version=4.0.4.1");
             Check("System.Numerics.Vectors, Version=4.1.4.0");
+            SvgNetPreviewConverter.RegisterLocalizedFonts();
         }
 
         static void Check(string assemblyName)
@@ -46,8 +47,65 @@ namespace DrawioOleServer
 
     public sealed class SvgNetPreviewConverter : IPreviewConverter
     {
+        static bool s_fontsRegistered;
+        static readonly object s_fontLock = new object();
+
+        // Windows GDI+ exposes CJK font families under localized names (e.g. "微软雅黑") while
+        // draw.io SVG uses Romanized names ("Microsoft YaHei"). SVG.NET 3.4.8 only ships Japanese
+        // aliases in SvgFontManager.LocalizedFamilyNames, so unregistered Chinese names fall back
+        // to Microsoft Sans Serif and lose bold glyphs. Build aliases from all installed families.
+        public static void RegisterLocalizedFonts()
+        {
+            lock (s_fontLock)
+            {
+                if (s_fontsRegistered) return;
+                s_fontsRegistered = true;
+                var aliases = SvgFontManager.LocalizedFamilyNames;
+                string yaHei = null, jhengHei = null, simSun = null, kaiTi = null;
+                foreach (FontFamily ff in FontFamily.Families)
+                {
+                    try
+                    {
+                        string native = ff.Name;
+                        string english = ff.GetName(0x0409); // en-US
+                        string simplified = ff.GetName(0x0804); // zh-CN
+                        AddAlias(aliases, english, native);
+                        AddAlias(aliases, simplified, native);
+                        if (english == "Microsoft YaHei") yaHei = native;
+                        else if (english == "Microsoft JhengHei") jhengHei = native;
+                        else if (english == "SimSun") simSun = native;
+                        else if (english == "KaiTi") kaiTi = native;
+                    }
+                    catch { }
+                }
+                // Common macOS/Linux CJK names emitted by draw.io, mapped to available Windows fonts.
+                string sans = yaHei ?? jhengHei ?? simSun;
+                if (!string.IsNullOrEmpty(sans))
+                    foreach (string name in new[] { "PingFang SC", "Heiti SC", "STHeiti", "Hiragino Sans GB",
+                        "Source Han Sans SC", "Noto Sans CJK SC", "Noto Sans SC", "WenQuanYi Micro Hei" })
+                        AddAlias(aliases, name, sans);
+                if (!string.IsNullOrEmpty(jhengHei))
+                    foreach (string name in new[] { "PingFang TC", "Heiti TC", "Noto Sans CJK TC" })
+                        AddAlias(aliases, name, jhengHei);
+                if (!string.IsNullOrEmpty(simSun))
+                    AddAlias(aliases, "Songti SC", simSun);
+                if (!string.IsNullOrEmpty(kaiTi))
+                    AddAlias(aliases, "Kaiti SC", kaiTi);
+            }
+        }
+
+        static void AddAlias(List<string[]> aliases, string alias, string native)
+        {
+            if (string.IsNullOrEmpty(alias) || string.IsNullOrEmpty(native)) return;
+            if (alias.Equals(native, StringComparison.OrdinalIgnoreCase)) return;
+            foreach (var group in aliases)
+                if (group.Length > 0 && group[0].Equals(alias, StringComparison.OrdinalIgnoreCase)) return;
+            aliases.Add(new[] { alias, native });
+        }
+
         public PreviewResult Convert(string svg, byte[] pngFallback, Native.SIZE extentHimetric)
         {
+            RegisterLocalizedFonts();
             try
             {
                 if (!string.IsNullOrWhiteSpace(svg))
@@ -71,168 +129,6 @@ namespace DrawioOleServer
             byte[] fallbackEmf = PngToEmf(pngFallback, pw, ph);
             return new PreviewResult { Emf = fallbackEmf, Wmf = EmfToWmf(fallbackEmf, pw, ph), IsVector = false,
                 WidthPx = pw, HeightPx = ph };
-        }
-
-        public static string XmlToSvg(string diagramXml)
-        {
-            string xml = OleStorage.UnwrapDiagramXml(diagramXml);
-            var doc = XDocument.Parse(xml);
-            var cells = doc.Descendants().Where(e => e.Name.LocalName == "mxCell").ToList();
-            var verts = new Dictionary<string, double[]>();
-            var outSvg = new StringBuilder();
-            double minX = 0, minY = 0, maxX = 200, maxY = 100;
-            var inv = System.Globalization.CultureInfo.InvariantCulture;
-
-            foreach (var cell in cells)
-            {
-                if ((string)cell.Attribute("vertex") != "1") continue;
-                var geo = cell.Elements().FirstOrDefault(e => e.Name.LocalName == "mxGeometry");
-                if (geo == null) continue;
-                double x = Num(geo.Attribute("x"), 0), y = Num(geo.Attribute("y"), 0);
-                double w = Num(geo.Attribute("width"), 120), h = Num(geo.Attribute("height"), 60);
-                string id = (string)cell.Attribute("id");
-                if (!string.IsNullOrEmpty(id)) verts[id] = new[] { x, y, w, h };
-            }
-
-            // Preserve the original mxCell document order so background shapes stay behind edges,
-            // matching draw.io's own SVG z-order.
-            foreach (var cell in cells)
-            {
-                var geo = cell.Elements().FirstOrDefault(e => e.Name.LocalName == "mxGeometry");
-                if (geo == null) continue;
-                if ((string)cell.Attribute("vertex") == "1")
-                {
-                    double x = Num(geo.Attribute("x"), 0), y = Num(geo.Attribute("y"), 0);
-                    double w = Num(geo.Attribute("width"), 120), h = Num(geo.Attribute("height"), 60);
-                    minX = Math.Min(minX, x - 10); minY = Math.Min(minY, y - 10);
-                    maxX = Math.Max(maxX, x + w + 10); maxY = Math.Max(maxY, y + h + 10);
-                    string style = (string)cell.Attribute("style") ?? "";
-                    string value = (string)cell.Attribute("value") ?? "";
-                    string fill = System.Security.SecurityElement.Escape(GetStyle(style, "fillColor", "#dae8fc"));
-                    string stroke = System.Security.SecurityElement.Escape(GetStyle(style, "strokeColor", "#6c8ebf"));
-                    double sw = Num(GetStyle(style, "strokeWidth", "1"), 1);
-                    string rx = "";
-                    if (style.Contains("rounded=1"))
-                    {
-                        double arc = Num(GetStyle(style, "arcSize", "15"), 15);
-                        double r = Math.Min(w, h) * Math.Min(100, arc) / 100.0;
-                        if (r < 1) r = 8;
-                        rx = " rx=\"" + r.ToString(inv) + "\" ry=\"" + r.ToString(inv) + "\"";
-                    }
-                    outSvg.Append("<g><rect x=\"").Append(x.ToString(inv)).Append("\" y=\"").Append(y.ToString(inv))
-                      .Append("\" width=\"").Append(w.ToString(inv)).Append("\" height=\"").Append(h.ToString(inv))
-                      .Append("\"").Append(rx).Append(" fill=\"").Append(fill)
-                      .Append("\" stroke=\"").Append(stroke).Append("\" stroke-width=\"").Append(sw.ToString(inv)).Append("\"/>");
-                    if (!string.IsNullOrEmpty(value))
-                    {
-                        double fs = Num(GetStyle(style, "fontSize", "12"), 12);
-                        string font = GetStyle(style, "fontFamily", "Helvetica");
-                        string textColor = IsDark(fill) ? "#ffffff" : "#000000";
-                        outSvg.Append("<text x=\"").Append((x + w / 2).ToString(inv)).Append("\" y=\"")
-                          .Append((y + h / 2 + fs * 0.35).ToString(inv))
-                          .Append("\" fill=\"").Append(textColor).Append("\" font-family=\"").Append(System.Security.SecurityElement.Escape(font))
-                          .Append("\" font-size=\"").Append(fs.ToString(inv)).Append("px\" text-anchor=\"middle\">")
-                          .Append(System.Security.SecurityElement.Escape(value)).Append("</text>");
-                    }
-                    outSvg.Append("</g>");
-                }
-                else if ((string)cell.Attribute("edge") == "1")
-                {
-                    double[] start = null, end = null;
-                    var sp = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "sourcePoint");
-                    var tp = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "targetPoint");
-                    if (sp != null) start = new[] { Num(sp.Attribute("x"), 0), Num(sp.Attribute("y"), 0) };
-                    if (tp != null) end = new[] { Num(tp.Attribute("x"), 0), Num(tp.Attribute("y"), 0) };
-                    double[] sv, tv;
-                    if (start == null && verts.TryGetValue((string)cell.Attribute("source") ?? "", out sv))
-                        start = new[] { sv[0] + sv[2] / 2, sv[1] + sv[3] / 2 };
-                    if (end == null && verts.TryGetValue((string)cell.Attribute("target") ?? "", out tv))
-                        end = new[] { tv[0] + tv[2] / 2, tv[1] + tv[3] / 2 };
-                    var points = new List<double[]>();
-                    if (start != null) points.Add(start);
-                    var arr = geo.Elements().FirstOrDefault(e => (string)e.Attribute("as") == "points");
-                    if (arr != null)
-                        foreach (var pt in arr.Elements().Where(e => e.Name.LocalName == "mxPoint"))
-                        {
-                            var p = new[] { Num(pt.Attribute("x"), 0), Num(pt.Attribute("y"), 0) };
-                            points.Add(p);
-                            minX = Math.Min(minX, p[0] - 10); minY = Math.Min(minY, p[1] - 10);
-                            maxX = Math.Max(maxX, p[0] + 10); maxY = Math.Max(maxY, p[1] + 10);
-                        }
-                    if (end != null) points.Add(end);
-                    if (points.Count < 2) continue;
-                    string style = (string)cell.Attribute("style") ?? "";
-                    string stroke = System.Security.SecurityElement.Escape(GetStyle(style, "strokeColor", "#231f20"));
-                    double sw = Num(GetStyle(style, "strokeWidth", "1.5"), 1.5);
-                    outSvg.Append("<path d=\"").Append(RoundedPath(points, 10, inv))
-                      .Append("\" fill=\"none\" stroke=\"").Append(stroke)
-                      .Append("\" stroke-width=\"").Append(sw.ToString(inv)).Append("\"/>");
-                }
-            }
-
-            double vw = Math.Max(1, maxX - minX), vh = Math.Max(1, maxY - minY);
-            return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + (int)Math.Ceiling(vw) +
-                "px\" height=\"" + (int)Math.Ceiling(vh) + "px\" viewBox=\"" +
-                minX.ToString(inv) + " " + minY.ToString(inv) + " " + vw.ToString(inv) + " " + vh.ToString(inv) +
-                "\">" + outSvg + "</svg>";
-        }
-
-        static string RoundedPath(List<double[]> p, double radius, System.Globalization.CultureInfo inv)
-        {
-            var d = new StringBuilder("M ").Append(p[0][0].ToString(inv)).Append(' ').Append(p[0][1].ToString(inv));
-            for (int i = 1; i < p.Count - 1; i++)
-            {
-                double[] a = p[i - 1], b = p[i], c = p[i + 1];
-                double d1 = Math.Sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
-                double d2 = Math.Sqrt((c[0] - b[0]) * (c[0] - b[0]) + (c[1] - b[1]) * (c[1] - b[1]));
-                double r = Math.Min(radius, Math.Min(d1 / 2, d2 / 2));
-                if (r < 0.5 || d1 < 0.001 || d2 < 0.001)
-                {
-                    d.Append(" L ").Append(b[0].ToString(inv)).Append(' ').Append(b[1].ToString(inv));
-                    continue;
-                }
-                double ax = b[0] - r * (b[0] - a[0]) / d1, ay = b[1] - r * (b[1] - a[1]) / d1;
-                double bx = b[0] + r * (c[0] - b[0]) / d2, by = b[1] + r * (c[1] - b[1]) / d2;
-                d.Append(" L ").Append(ax.ToString(inv)).Append(' ').Append(ay.ToString(inv))
-                 .Append(" Q ").Append(b[0].ToString(inv)).Append(' ').Append(b[1].ToString(inv))
-                 .Append(' ').Append(bx.ToString(inv)).Append(' ').Append(by.ToString(inv));
-            }
-            var last = p[p.Count - 1];
-            return d.Append(" L ").Append(last[0].ToString(inv)).Append(' ').Append(last[1].ToString(inv)).ToString();
-        }
-
-        static bool IsDark(string color)
-        {
-            if (string.IsNullOrEmpty(color) || !color.StartsWith("#") || color.Length < 7) return false;
-            int r, g, b;
-            if (!int.TryParse(color.Substring(1, 2), System.Globalization.NumberStyles.HexNumber, null, out r) ||
-                !int.TryParse(color.Substring(3, 2), System.Globalization.NumberStyles.HexNumber, null, out g) ||
-                !int.TryParse(color.Substring(5, 2), System.Globalization.NumberStyles.HexNumber, null, out b))
-                return false;
-            return (0.299 * r + 0.587 * g + 0.114 * b) < 130;
-        }
-
-        static double Num(XAttribute attr, double fallback)
-        {
-            return attr == null ? fallback : Num(attr.Value, fallback);
-        }
-
-        static double Num(string text, double fallback)
-        {
-            if (text == null) return fallback;
-            double v;
-            return double.TryParse(text, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out v) ? v : fallback;
-        }
-
-        static string GetStyle(string style, string key, string fallback)
-        {
-            foreach (var part in style.Split(';'))
-            {
-                int i = part.IndexOf('=');
-                if (i > 0 && part.Substring(0, i).Trim() == key) return part.Substring(i + 1).Trim();
-            }
-            return fallback;
         }
 
         public static SvgDocument PreprocessSvg(string svg, out int width, out int height)

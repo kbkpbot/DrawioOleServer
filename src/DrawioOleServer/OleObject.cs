@@ -39,7 +39,7 @@ namespace DrawioOleServer
                 ExtentHimetric = m_extent,
                 ModifiedUtc = DateTime.UtcNow
             };
-            RebuildPreview(OleStorage.DefaultDiagramSvg, null, null);
+            RebuildPreview(PreviewRenderer.RenderSvg(m_data.Xml, 15000), null);
         }
 
         public string DiagramXml { get { lock (m_sync) return m_data.Xml; } }
@@ -64,22 +64,39 @@ namespace DrawioOleServer
             }
         }
 
-        internal void SimulateEditorSave(string xml)
+        // Always regenerate the vector preview through the bundled draw.io renderer.
+        // No self-drawn XML->SVG->EMF approximation is used anywhere in production.
+        public void ForceRefreshPreview()
         {
-            string svg = SvgNetPreviewConverter.XmlToSvg(xml);
+            string xml;
+            lock (m_sync) xml = m_data.Xml ?? OleStorage.DefaultDiagramXml;
+            string svg = PreviewRenderer.RenderSvg(xml, 15000);
+            if (string.IsNullOrWhiteSpace(svg))
+            {
+                Program.LogWrite("ForceRefreshPreview: draw.io SVG export failed, keeping existing preview");
+                return;
+            }
+            ApplyEditorResult(xml, svg, null);
+            Program.LogWrite("ForceRefreshPreview: regenerated vector preview from draw.io (" + svg.Length + " chars)");
+        }
+
+        internal void UpdateFromDrawioXml(string xml)
+        {
+            string svg = PreviewRenderer.RenderSvg(xml, 15000);
+            if (string.IsNullOrWhiteSpace(svg))
+                throw new InvalidOperationException("draw.io SVG export failed");
             ApplyEditorResult(xml, svg, null);
         }
 
-        void RebuildPreview(string svg, byte[] png, string xmlFallback)
+        void RebuildPreview(string svg, byte[] png)
         {
             if (png != null) m_data.PreviewPng = png;
-            string sourceSvg = svg;
-            if (string.IsNullOrWhiteSpace(sourceSvg) && !string.IsNullOrWhiteSpace(m_data.Xml))
-                sourceSvg = PreviewRenderer.RenderSvg(m_data.Xml, 15000);
-            if (string.IsNullOrWhiteSpace(sourceSvg) && !string.IsNullOrWhiteSpace(xmlFallback))
-                sourceSvg = SvgNetPreviewConverter.XmlToSvg(xmlFallback);
-            if (string.IsNullOrWhiteSpace(sourceSvg)) sourceSvg = OleStorage.DefaultDiagramSvg;
-            PreviewResult r = m_preview.Convert(sourceSvg, m_data.PreviewPng, m_extent);
+            if (string.IsNullOrWhiteSpace(svg))
+            {
+                Program.LogWrite("RebuildPreview: draw.io SVG unavailable, keeping existing preview");
+                return;
+            }
+            PreviewResult r = m_preview.Convert(svg, m_data.PreviewPng, m_extent);
             if (r.WidthPx > 0 && r.HeightPx > 0)
             {
                 m_contentExtent = EditorCanvas.ExtentFromBoundsPx(r.WidthPx, r.HeightPx);
@@ -104,7 +121,7 @@ namespace DrawioOleServer
             lock (m_sync)
             {
                 if (!string.IsNullOrEmpty(xml)) m_data.Xml = xml;
-                RebuildPreview(svg, png, null);
+                RebuildPreview(svg, png);
                 m_data.ExtentHimetric = m_extent;
                 m_data.ModifiedUtc = DateTime.UtcNow;
                 m_dirty = true;
@@ -312,16 +329,18 @@ namespace DrawioOleServer
         public int Load(IStorage pStg)
         {
             Program.NoteActivity();
+            DiagramData data = OleStorage.LoadFrom(pStg);
+            string svg = IsValidEmf(data.PreviewEmf) ? null : PreviewRenderer.RenderSvg(data.Xml, 15000);
             lock (m_sync)
             {
-                m_data = OleStorage.LoadFrom(pStg);
+                m_data = data;
                 m_extent = m_data.ExtentHimetric;
                 if (IsValidEmf(m_data.PreviewEmf))
                 {
                     m_emf = m_data.PreviewEmf;
                     m_wmf = SvgNetPreviewConverter.EmfToWmf(m_emf, Math.Max(1, (int)m_extent.cx * 96 / 2540), Math.Max(1, (int)m_extent.cy * 96 / 2540));
                 }
-                else RebuildPreview(null, null, m_data.Xml);
+                else RebuildPreview(svg, null);
                 m_dirty = false;
             }
             return Native.S_OK;
@@ -343,11 +362,12 @@ namespace DrawioOleServer
             try
             {
                 string xml = OleStorage.UnwrapDiagramXml(FileDiagramReader.ReadDiagram(pszFileName));
+                string svg = PreviewRenderer.RenderSvg(xml, 15000);
                 lock (m_sync)
                 {
                     m_data.Xml = xml;
                     m_curFile = pszFileName;
-                    RebuildPreview(null, null, xml);
+                    RebuildPreview(svg, null);
                     m_dirty = false;
                 }
                 return Native.S_OK;
