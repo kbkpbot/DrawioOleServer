@@ -39,6 +39,8 @@
 
 - 已完成：空闲退出周期定时器、`RunOnSta` 句柄竞态、`.drawio` 关联备份恢复、离线 URL 置空与 NuGet SHA256 校验、日志路径与 pid 标记、验收脚本确定性与弱断言、COM `Advise`/`Clone`/`Draw` 规范、MIT 许可全文、设计文档同步；另修复编辑器关闭后重开时 WebView2 Controller 未排空导致的 `0x80070578`，并移除阻塞式错误弹窗。
 - 已验证：`build.ps1 -Target All` 编译通过；`DrawioOleServer.Tests.exe all`（6 个套件）在超时保护下 `ALL PASS`；`register.ps1 -Unregister` 按备份恢复 `.drawio` 模拟原关联并还原最终状态。
+- 第二轮审核整改（`aff5275` 之后）：WebView2 `WebResourceRequested` 出网白名单 + `index.html` 严格 CSP；WebView2 user-data 目录清理；`build.ps1` 每次同步 `out/webapp`；编辑器创建期 `AddLock` 与同步 `WM_CLOSE`；失败路径 Controller/事件/等待事件清理；`register.ps1` 关联备份刷新；COM 引用、GDI/HGLOBAL 异常释放、跨进程日志 Mutex；`OleStorage` 损坏 ticks 校验、`XmlToSvg` 属性转义与 viewBox 原点保留；新增 Advise/Clone/Draw/离线白名单/损坏数据/转义回归测试。
+- 已验证：`build.ps1 -Target All` 编译通过；全套件 `ALL PASS`；`verify-offline.ps1` 通过；`.drawio` 备份刷新与反注册恢复验证通过；`%TEMP%\drawio-ole-server-wv2-*` 由 19 个降至 2 个（其中 1 个为当前存活进程，另 1 个待下次启动重试清理）。
 - 待执行：修改后完整 `scripts/acceptance.ps1`（含 PowerPoint/WPS 集成）与 Word UI 人工验证；离线抓包验证建议人工补做。
 
 ## 已知限制与待人工确认

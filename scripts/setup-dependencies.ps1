@@ -38,6 +38,16 @@ $preText = $preText.Replace("window.PLANT_URL = 'REPLACE_WITH_YOUR_PLANTUML_SERV
 [IO.File]::WriteAllText($pre, $preText)
 if ($preText -match 'REPLACE_WITH_YOUR_') { throw 'Offline URL placeholders remain in PreConfig.js' }
 
+# Tighten the bundled CSP: the stock draw.io policy allows draw.io/diagrams.net/Google Fonts
+# and arbitrary external images. We enforce a hard offline boundary in WebView2 as well.
+$idx = Join-Path $webapp 'index.html'
+if (-not (Test-Path $idx)) { throw 'index.html missing in extracted webapp' }
+$idxText = [IO.File]::ReadAllText($idx)
+$strictCsp = "connect-src \'self\'; img-src \'self\' data:; media-src \'self\' data:; font-src \'self\' data:; style-src \'self\' \'unsafe-inline\';"
+$idxText = [regex]::Replace($idxText, "connect-src[^;]*; img-src[^;]*; media-src[^;]*; font-src[^;]*; style-src[^;]*;", $strictCsp)
+[IO.File]::WriteAllText($idx, $idxText)
+if ($idxText -notmatch "connect-src \\'self\\'; img-src \\'self\\' data:;") { throw 'Offline CSP not applied to index.html' }
+
 # 2) Download NuGet packages and extract runtime DLLs (pinned SHA256)
 function Get-NugetDll($id, $version, $entry, $target, $sha256) {
   $zip = Join-Path $env:TEMP "$id.$version.nupkg"

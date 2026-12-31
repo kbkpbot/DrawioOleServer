@@ -104,8 +104,8 @@ namespace DrawioOleServer
                     maxX = Math.Max(maxX, x + w + 10); maxY = Math.Max(maxY, y + h + 10);
                     string style = (string)cell.Attribute("style") ?? "";
                     string value = (string)cell.Attribute("value") ?? "";
-                    string fill = GetStyle(style, "fillColor", "#dae8fc");
-                    string stroke = GetStyle(style, "strokeColor", "#6c8ebf");
+                    string fill = System.Security.SecurityElement.Escape(GetStyle(style, "fillColor", "#dae8fc"));
+                    string stroke = System.Security.SecurityElement.Escape(GetStyle(style, "strokeColor", "#6c8ebf"));
                     double sw = Num(GetStyle(style, "strokeWidth", "1"), 1);
                     string rx = "";
                     if (style.Contains("rounded=1"))
@@ -158,7 +158,7 @@ namespace DrawioOleServer
                     if (end != null) points.Add(end);
                     if (points.Count < 2) continue;
                     string style = (string)cell.Attribute("style") ?? "";
-                    string stroke = GetStyle(style, "strokeColor", "#231f20");
+                    string stroke = System.Security.SecurityElement.Escape(GetStyle(style, "strokeColor", "#231f20"));
                     double sw = Num(GetStyle(style, "strokeWidth", "1.5"), 1.5);
                     outSvg.Append("<path d=\"").Append(RoundedPath(points, 10, inv))
                       .Append("\" fill=\"none\" stroke=\"").Append(stroke)
@@ -241,14 +241,22 @@ namespace DrawioOleServer
                 sw.Remove();
             var root = xdoc.Root;
             if (root == null) return null;
+            double minX = 0, minY = 0;
             var vb = root.Attribute("viewBox");
             if (vb != null)
             {
                 string[] parts = vb.Value.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length == 4)
+                double vx, vy, vw, vh;
+                if (parts.Length == 4 &&
+                    double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out vx) &&
+                    double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out vy) &&
+                    double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out vw) &&
+                    double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out vh) &&
+                    vw > 0 && vh > 0)
                 {
-                    width = (int)Math.Ceiling(double.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture));
-                    height = (int)Math.Ceiling(double.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture));
+                    minX = vx; minY = vy;
+                    width = (int)Math.Ceiling(vw);
+                    height = (int)Math.Ceiling(vh);
                 }
             }
             if (width <= 0 || height <= 0)
@@ -262,65 +270,53 @@ namespace DrawioOleServer
             SvgDocument doc = SvgDocument.FromSvg<SvgDocument>(xdoc.ToString());
             doc.Width = new SvgUnit(SvgUnitType.Pixel, width);
             doc.Height = new SvgUnit(SvgUnitType.Pixel, height);
-            doc.ViewBox = new SvgViewBox(0, 0, width, height);
+            doc.ViewBox = new SvgViewBox((float)minX, (float)minY, width, height);
             return doc;
         }
 
-        static byte[] RenderSvgToEmf(SvgDocument doc, int w, int h)
+        static byte[] CreateEmfBytes(Action<Graphics> draw, int w, int h)
         {
             using (var refBmp = new Bitmap(1, 1))
             using (Graphics refG = Graphics.FromImage(refBmp))
             using (var ms = new MemoryStream())
             {
                 IntPtr hdc = refG.GetHdc();
-                IntPtr hemf;
-                using (Metafile mf = new Metafile(ms, hdc, new Rectangle(0, 0, w, h), MetafileFrameUnit.Pixel, EmfType.EmfOnly))
+                IntPtr hemf = IntPtr.Zero;
+                try
                 {
-                    refG.ReleaseHdc();
-                    hdc = IntPtr.Zero;
-                    using (Graphics g = Graphics.FromImage(mf))
+                    using (Metafile mf = new Metafile(ms, hdc, new Rectangle(0, 0, w, h), MetafileFrameUnit.Pixel, EmfType.EmfOnly))
                     {
-                        doc.Draw(g, new SizeF(w, h));
+                        refG.ReleaseHdc();
+                        hdc = IntPtr.Zero;
+                        using (Graphics g = Graphics.FromImage(mf)) draw(g);
+                        hemf = mf.GetHenhmetafile();
                     }
-                    hemf = mf.GetHenhmetafile();
+                    uint size = Native.GetEnhMetaFileBits(hemf, 0, null);
+                    byte[] bytes = new byte[size];
+                    Native.GetEnhMetaFileBits(hemf, size, bytes);
+                    return bytes;
                 }
-                if (hdc != IntPtr.Zero) refG.ReleaseHdc();
-                uint size = Native.GetEnhMetaFileBits(hemf, 0, null);
-                byte[] bytes = new byte[size];
-                Native.GetEnhMetaFileBits(hemf, size, bytes);
-                Native.DeleteEnhMetaFile(hemf);
-                return bytes;
+                finally
+                {
+                    if (hdc != IntPtr.Zero) refG.ReleaseHdc();
+                    if (hemf != IntPtr.Zero) Native.DeleteEnhMetaFile(hemf);
+                }
             }
+        }
+
+        static byte[] RenderSvgToEmf(SvgDocument doc, int w, int h)
+        {
+            return CreateEmfBytes(g => doc.Draw(g, new SizeF(w, h)), w, h);
         }
 
         public static byte[] PngToEmf(byte[] png, int w, int h)
         {
             using (var ms = new MemoryStream(png))
             using (Image img = Image.FromStream(ms))
-            using (var refBmp = new Bitmap(1, 1))
-            using (Graphics refG = Graphics.FromImage(refBmp))
-            using (var outMs = new MemoryStream())
-            {
-                IntPtr hdc = refG.GetHdc();
-                IntPtr hemf;
-                using (Metafile mf = new Metafile(outMs, hdc, new Rectangle(0, 0, w, h), MetafileFrameUnit.Pixel, EmfType.EmfOnly))
-                {
-                    refG.ReleaseHdc();
-                    hdc = IntPtr.Zero;
-                    using (Graphics g = Graphics.FromImage(mf))
-                    {
-                        g.Clear(Color.White);
-                        g.DrawImage(img, new Rectangle(0, 0, w, h));
-                    }
-                    hemf = mf.GetHenhmetafile();
-                }
-                if (hdc != IntPtr.Zero) refG.ReleaseHdc();
-                uint size = Native.GetEnhMetaFileBits(hemf, 0, null);
-                byte[] bytes = new byte[size];
-                Native.GetEnhMetaFileBits(hemf, size, bytes);
-                Native.DeleteEnhMetaFile(hemf);
-                return bytes;
-            }
+                return CreateEmfBytes(g => {
+                    g.Clear(Color.White);
+                    g.DrawImage(img, new Rectangle(0, 0, w, h));
+                }, w, h);
         }
 
         delegate int EnumEnhMetaFileProc(IntPtr hdc, IntPtr lpHandletable, IntPtr lpEmr, int cHandles, IntPtr lParam);
@@ -338,22 +334,33 @@ namespace DrawioOleServer
             try
             {
                 IntPtr hdcMeta = Native.CreateMetaFile(null);
-                Native.SetMapMode(hdcMeta, 8 /*MM_ANISOTROPIC*/);
-                Native.SetWindowExtEx(hdcMeta, w, h, IntPtr.Zero);
-                Native.SetViewportExtEx(hdcMeta, w, h, IntPtr.Zero);
-                var rc = new Native.RECT { left = 0, top = 0, right = w, bottom = h };
-                EnumEnhMetaFileProc proc = (hdc, ht, emr, cHandles, lParam) => {
-                    try { PlayEnhMetaFileRecord(hdcMeta, ht, emr, (uint)cHandles); } catch { }
-                    return 1;
-                };
-                bool ok = EnumEnhMetaFile(IntPtr.Zero, hemf, proc, hdcMeta, ref rc);
-                IntPtr hmf = Native.CloseMetaFile(hdcMeta);
-                uint size = GetMetaFileBitsEx(hmf, 0, null);
-                byte[] result = new byte[size];
-                if (size > 0) GetMetaFileBitsEx(hmf, size, result);
-                DeleteMetaFile(hmf);
-                Program.LogWrite("EmfToWmf enum=" + ok + " wmf=" + size);
-                return result;
+                if (hdcMeta == IntPtr.Zero) return new byte[0];
+                bool closed = false;
+                try
+                {
+                    Native.SetMapMode(hdcMeta, 8 /*MM_ANISOTROPIC*/);
+                    Native.SetWindowExtEx(hdcMeta, w, h, IntPtr.Zero);
+                    Native.SetViewportExtEx(hdcMeta, w, h, IntPtr.Zero);
+                    var rc = new Native.RECT { left = 0, top = 0, right = w, bottom = h };
+                    EnumEnhMetaFileProc proc = (hdc, ht, emr, cHandles, lParam) => {
+                        try { PlayEnhMetaFileRecord(hdcMeta, ht, emr, (uint)cHandles); } catch { }
+                        return 1;
+                    };
+                    bool ok = EnumEnhMetaFile(IntPtr.Zero, hemf, proc, hdcMeta, ref rc);
+                    IntPtr hmf = Native.CloseMetaFile(hdcMeta);
+                    closed = true;
+                    if (hmf == IntPtr.Zero) return new byte[0];
+                    try
+                    {
+                        uint size = GetMetaFileBitsEx(hmf, 0, null);
+                        byte[] result = new byte[size];
+                        if (size > 0) GetMetaFileBitsEx(hmf, size, result);
+                        Program.LogWrite("EmfToWmf enum=" + ok + " wmf=" + size);
+                        return result;
+                    }
+                    finally { DeleteMetaFile(hmf); }
+                }
+                finally { if (!closed) Native.DeleteDC(hdcMeta); }
             }
             finally { Native.DeleteEnhMetaFile(hemf); }
         }
@@ -363,12 +370,18 @@ namespace DrawioOleServer
             int w = Math.Max(1, (int)Math.Round(extentHimetric.cx * 96.0 / 2540.0));
             int h = Math.Max(1, (int)Math.Round(extentHimetric.cy * 96.0 / 2540.0));
             IntPtr hmf = SetMetaFileBitsEx((uint)wmf.Length, wmf);
+            if (hmf == IntPtr.Zero) return IntPtr.Zero;
             IntPtr hg = Native.GlobalAlloc(0x0002, new UIntPtr((uint)Marshal.SizeOf(typeof(Native.METAFILEPICT))));
+            if (hg == IntPtr.Zero) { DeleteMetaFile(hmf); return IntPtr.Zero; }
             IntPtr p = Native.GlobalLock(hg);
-            Marshal.StructureToPtr(new Native.METAFILEPICT {
-                mm = 8, xExt = (int)(w * 2540.0 / 96.0), yExt = (int)(h * 2540.0 / 96.0), hMF = hmf
-            }, p, false);
-            Native.GlobalUnlock(hg);
+            if (p == IntPtr.Zero) { Native.GlobalFree(hg); DeleteMetaFile(hmf); return IntPtr.Zero; }
+            try
+            {
+                Marshal.StructureToPtr(new Native.METAFILEPICT {
+                    mm = 8, xExt = (int)(w * 2540.0 / 96.0), yExt = (int)(h * 2540.0 / 96.0), hMF = hmf
+                }, p, false);
+            }
+            finally { Native.GlobalUnlock(hg); }
             return hg;
         }
 

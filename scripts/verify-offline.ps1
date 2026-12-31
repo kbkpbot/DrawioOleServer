@@ -9,6 +9,18 @@ foreach ($f in $preFiles) {
   if ($text -notmatch 'window\.PLANT_URL\s*=\s*null;') { throw "PLANT_URL not null in $f" }
   if ($text -notmatch "urlParams\['sync'\]\s*=\s*'manual';") { throw "sync not manual in $f" }
 }
+foreach ($rel in @('webapp\index.html', 'out\webapp\index.html')) {
+  $f = Join-Path $root $rel
+  if (-not (Test-Path $f)) { throw "Missing $f" }
+  $text = [IO.File]::ReadAllText($f)
+  if ($text -notmatch "connect-src \\'self\\'; img-src \\'self\\' data:;") { throw "Offline CSP missing in $f" }
+  if ($text -match 'fonts\.googleapis\.com|https://\*\.draw\.io|img-src \*') { throw "External CSP allowance in $f" }
+}
+$src = Join-Path $root 'src\DrawioOleServer\EditorWindow.cs'
+$srcText = [IO.File]::ReadAllText($src)
+if ($srcText -notmatch 'AddWebResourceRequestedFilter' -or $srcText -notmatch 'CreateWebResourceResponse') {
+  throw 'WebView2 external request blocker missing'
+}
 foreach ($n in @('NOTICE', 'LICENSE-Apache-2.0.txt', 'LICENSE-MS-PL.txt', 'LICENSE-MIT.txt')) {
   if (-not (Test-Path (Join-Path $root $n))) { throw "Missing license file $n" }
 }

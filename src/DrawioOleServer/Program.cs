@@ -158,7 +158,16 @@ namespace DrawioOleServer
                 done.Dispose();
                 throw new InvalidOperationException("PostMessage to STA pump failed");
             }
-            if (!done.Wait(TimeSpan.FromSeconds(60))) throw new TimeoutException("STA action timed out");
+            if (!done.Wait(TimeSpan.FromSeconds(60)))
+            {
+                // The STA callback still owns done; dispose it once the queued action signals,
+                // so a timed-out call never leaks a kernel wait handle.
+                ThreadPool.QueueUserWorkItem(_ => {
+                    try { done.Wait(); } catch { }
+                    finally { done.Dispose(); }
+                });
+                throw new TimeoutException("STA action timed out");
+            }
         }
 
         [STAThread]
@@ -188,6 +197,7 @@ namespace DrawioOleServer
             if (hr < 0) return hr;
             s_staThreadId = Thread.CurrentThread.ManagedThreadId;
             InitStaPump();
+            CleanupWebView2Temp();
             uint reg;
             hr = Native.CoRegisterClassObject(ref CLSID, new DrawioClassFactory(),
                 Native.CLSCTX_LOCAL_SERVER, Native.REGCLS_MULTIPLEUSE, out reg);
@@ -202,10 +212,50 @@ namespace DrawioOleServer
             Native.CoRevokeClassObject(reg);
             PreviewRenderer.Shutdown();
             EditorWindow.Shutdown();
+            CleanupWebView2Temp();
             Native.CoUninitialize();
             Log.Write("=== EXE EXIT ===");
             Native.ExitProcess(0);
             return 0;
+        }
+
+        // WebView2 user-data folders are created per server pid and never reused.
+        // Delete this process's folder and any stale folders whose owner pid is gone.
+        static void CleanupWebView2Temp()
+        {
+            const string prefix = "drawio-ole-server-wv2-";
+            int pid = Process.GetCurrentProcess().Id;
+            try
+            {
+                string temp = System.IO.Path.GetTempPath();
+                foreach (string dir in System.IO.Directory.EnumerateDirectories(temp, prefix + "*"))
+                {
+                    string name = System.IO.Path.GetFileName(dir);
+                    int ownerPid;
+                    if (!int.TryParse(name.Substring(prefix.Length), out ownerPid)) continue;
+                    if (ownerPid == pid || !IsProcessAlive(ownerPid)) TryDeleteDirectory(dir);
+                }
+            }
+            catch (Exception ex) { Log.Write("WebView2 temp cleanup failed: " + ex.Message); }
+        }
+
+        static bool IsProcessAlive(int pid)
+        {
+            try { using (Process p = Process.GetProcessById(pid)) return !p.HasExited; }
+            catch { return false; }
+        }
+
+        static void TryDeleteDirectory(string dir)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                try { System.IO.Directory.Delete(dir, true); return; }
+                catch (System.IO.DirectoryNotFoundException) { return; }
+                catch
+                {
+                    if (i < 2) Thread.Sleep(100);
+                }
+            }
         }
     }
 
@@ -213,6 +263,7 @@ namespace DrawioOleServer
     {
         const long MaxLogBytes = 2 * 1024 * 1024;
         static readonly object s_lock = new object();
+        static Mutex s_fileMutex;
         public static readonly string Path = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             @"DrawioOleServer\drawio-ole-server.log");
@@ -222,17 +273,23 @@ namespace DrawioOleServer
             {
                 lock (s_lock)
                 {
-                    string dir = System.IO.Path.GetDirectoryName(Path);
-                    if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
-                    if (System.IO.File.Exists(Path) && new System.IO.FileInfo(Path).Length > MaxLogBytes)
+                    if (s_fileMutex == null) s_fileMutex = new Mutex(false, @"Local\DrawioOleServerLog");
+                    if (!s_fileMutex.WaitOne(1000)) return;
+                    try
                     {
-                        string rotated = Path + ".1";
-                        if (System.IO.File.Exists(rotated)) System.IO.File.Delete(rotated);
-                        System.IO.File.Move(Path, rotated);
+                        string dir = System.IO.Path.GetDirectoryName(Path);
+                        if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
+                        if (System.IO.File.Exists(Path) && new System.IO.FileInfo(Path).Length > MaxLogBytes)
+                        {
+                            string rotated = Path + ".1";
+                            if (System.IO.File.Exists(rotated)) System.IO.File.Delete(rotated);
+                            System.IO.File.Move(Path, rotated);
+                        }
+                        System.IO.File.AppendAllText(Path, DateTime.Now.ToString("HH:mm:ss.fff") + " ["
+                            + System.Diagnostics.Process.GetCurrentProcess().Id + ":"
+                            + Thread.CurrentThread.ManagedThreadId + "] " + text + "\r\n");
                     }
-                    System.IO.File.AppendAllText(Path, DateTime.Now.ToString("HH:mm:ss.fff") + " ["
-                        + System.Diagnostics.Process.GetCurrentProcess().Id + ":"
-                        + Thread.CurrentThread.ManagedThreadId + "] " + text + "\r\n");
+                    finally { s_fileMutex.ReleaseMutex(); }
                 }
             }
             catch { }

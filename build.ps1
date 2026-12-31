@@ -25,5 +25,9 @@ if ($Target -in @('Tests', 'All')) {
   if ($LASTEXITCODE -ne 0) { throw 'Tests build failed' }
 }
 Copy-Item "$root\vendor\*.dll" $out -Force
-if (-not (Test-Path "$out\webapp")) { Copy-Item "$root\webapp" "$out\webapp" -Recurse }
+# Always sync webapp so PreConfig.js / CSP fixes in the source tree reach the runtime folder.
+if (Test-Path "$root\webapp") {
+  if (-not (Test-Path "$out\webapp")) { New-Item -ItemType Directory -Force "$out\webapp" | Out-Null }
+  Copy-Item "$root\webapp\*" "$out\webapp" -Recurse -Force
+}
 if (Test-Path "$root\fixtures") { Copy-Item "$root\fixtures" "$out\fixtures" -Recurse -Force }

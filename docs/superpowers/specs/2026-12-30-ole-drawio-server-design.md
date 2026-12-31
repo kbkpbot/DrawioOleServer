@@ -214,7 +214,7 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 - 注册：安装器写 `HKLM\Software\Classes`；若以普通用户运行，可回退到 `HKCU\Software\Classes`（COM 同样识别）。`register.ps1` 首次注册前备份 `.drawio` 原关联，卸载时按 CLSID 与 ProgID 精确清理并恢复原关联，不删除用户既有文件类型键。
 - 位数：默认 x64；若目标环境存在 32 位 Office，另编译 x86 版本并按 Office 位数安装（进程外 COM 跨位数可通信，但本地服务器与加载的 WebView2Loader 位数需一致）。
 - 虚拟主机名映射只暴露安装目录内的 `webapp` 静态文件，无网络监听端口；编辑器 URL 由本地构造，不接受外部输入。
-- 编辑器不向任何外部域名发起请求：`setup-dependencies.ps1` 每次解包后自动把 `PreConfig.js` 中的 `EXPORT_URL`、`PLANT_URL` 占位符替换为 `null`（`DRAWIO_BASE_URL` 等本已为 `null`，`sync=manual`），`scripts/verify-offline.ps1` 校验离线配置与许可文件并纳入全量验收；`embed=1` 模式本身隐藏云存储入口与首次存储选择框，如需定制主题或按钮可见性，再通过 `configure=1` 与 `{action:'configure', config}` 注入配置。
+- 编辑器不向任何外部域名发起请求，采用三层硬约束：① `setup-dependencies.ps1` 每次解包后把 `PreConfig.js` 的 `EXPORT_URL`、`PLANT_URL` 置 `null`（`sync=manual`），并把 `index.html` 的 CSP 收紧为 `connect-src 'self'; img-src 'self' data:; ...`，消除原版对 draw.io / diagrams.net / Google Fonts 与 `img-src *` 的放行；② 编辑窗口与隐藏渲染的 WebView2 均通过 `OfflineWebView.Configure()` 注册 `WebResourceRequested` 白名单，仅允许 `drawio.ole.local` / `data:` / `blob:` / `about:` / `edge://`，其余请求返回 403；③ `scripts/verify-offline.ps1` 校验 PreConfig、CSP、拦截代码与许可文件并纳入全量验收。`embed=1` 模式本身隐藏云存储入口与首次存储选择框。
 
 ## 9. 错误处理与边界
 
@@ -234,7 +234,7 @@ DoVerb(PRIMARY/OPEN) → 打开窗口并导航 → {event:'init'}
 3. **PowerPoint 集成测试（自动化）**：插入对象 → 校验 `oleObject*.bin` 与 `media/image*.emf` → `DoVerb(PRIMARY)` → 独立窗口出现 → 触发 `save/export` → 保存 pptx → 校验 `media/image*.emf` 字节更新且与导出 SVG/PNG 对应 → 重新打开校验 XML 与预览。
 4. **Word 集成测试**：因本机 Word 自动化 `AddOLEObject` 存在环境阻塞，采用 UI「插入 → 对象」与剪贴板粘贴验证；重点检查内联对象显示、双击弹窗、保存回流与版式缩放。
 5. **无服务器查看验证**：卸载注册后打开已保存的 docx/pptx，确认 EMF 预览正常显示且无「对象无法激活」错误。
-6. **离线与合规验证**：`scripts/verify-offline.ps1` 校验 `PreConfig.js` 外链占位符已置 null、`sync=manual` 与许可文件齐全；建议人工抓包确认无外部网络请求。
+6. **离线与合规验证**：`scripts/verify-offline.ps1` 校验 `PreConfig.js` 外链占位符已置 null、严格 CSP、WebView2 拦截代码、`sync=manual` 与许可文件齐全；建议人工抓包确认无外部网络请求。
 
 ## 11. 实施阶段与未决项
 

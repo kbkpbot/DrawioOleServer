@@ -6,7 +6,7 @@ using Microsoft.Web.WebView2.Core;
 
 namespace DrawioOleServer
 {
-    sealed class EmbedBridge
+    sealed class EmbedBridge : IDisposable
     {
         const string SHIM = @"(function(){
             var host = { postMessage: function(m){ if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(m); } };
@@ -44,16 +44,20 @@ namespace DrawioOleServer
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             Native.MSG msg;
-            while (!ev.IsSet && sw.ElapsedMilliseconds < timeoutMs)
+            try
             {
-                if (Native.PeekMessage(out msg, IntPtr.Zero, 0, 0, 1))
+                while (!ev.IsSet && sw.ElapsedMilliseconds < timeoutMs)
                 {
-                    Native.TranslateMessage(ref msg);
-                    Native.DispatchMessage(ref msg);
+                    if (Native.PeekMessage(out msg, IntPtr.Zero, 0, 0, 1))
+                    {
+                        Native.TranslateMessage(ref msg);
+                        Native.DispatchMessage(ref msg);
+                    }
+                    else System.Threading.Thread.Sleep(5);
                 }
-                else System.Threading.Thread.Sleep(5);
+                return ev.IsSet;
             }
-            return ev.IsSet;
+            catch (ObjectDisposedException) { return false; }
         }
 
         internal void WaitForLoad(int timeoutMs)
@@ -64,6 +68,8 @@ namespace DrawioOleServer
         bool m_requestedSaveOnExit;
         bool m_testExportOnly;
 
+        bool m_disposed;
+
         public EmbedBridge(CoreWebView2 webview, DrawioOleObject owner, Action close)
         {
             m_webview = webview;
@@ -71,6 +77,20 @@ namespace DrawioOleServer
             m_close = close;
             m_webview.WebMessageReceived += OnMessage;
             Program.WaitPumped(m_webview.AddScriptToExecuteOnDocumentCreatedAsync(SHIM));
+        }
+
+        public void Dispose()
+        {
+            if (m_disposed) return;
+            m_disposed = true;
+            try { m_webview.WebMessageReceived -= OnMessage; } catch { }
+            // Wake any waiter before disposing its event so no ObjectDisposedException races.
+            try { m_loaded.Set(); } catch { }
+            try { m_svgReady.Set(); } catch { }
+            try { m_pngReady.Set(); } catch { }
+            m_loaded.Dispose();
+            m_svgReady.Dispose();
+            m_pngReady.Dispose();
         }
 
         void Send(object action)
@@ -112,6 +132,7 @@ namespace DrawioOleServer
 
         void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
+            if (m_disposed) return;
             Program.NoteActivity();
             try
             {

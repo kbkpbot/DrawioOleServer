@@ -1,16 +1,59 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 
 namespace DrawioOleServer
 {
+    // Hard offline boundary for every WebView2 instance in this process.
+    // PreConfig.js alone does not stop CSP-allowed font/CDN/external-image requests.
+    static class OfflineWebView
+    {
+        public const string VirtualHost = "drawio.ole.local";
+
+        public static void Configure(CoreWebView2 webview, string webappDir)
+        {
+            webview.Settings.AreDefaultScriptDialogsEnabled = false;
+            webview.SetVirtualHostNameToFolderMapping(VirtualHost, webappDir, CoreWebView2HostResourceAccessKind.Allow);
+            webview.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            webview.WebResourceRequested += OnResourceRequested;
+        }
+
+        public static void Detach(CoreWebView2 webview)
+        {
+            if (webview == null) return;
+            try { webview.WebResourceRequested -= OnResourceRequested; } catch { }
+        }
+
+        public static bool IsAllowed(string uri)
+        {
+            if (string.IsNullOrEmpty(uri)) return false;
+            return uri.StartsWith("http://" + VirtualHost + "/", StringComparison.OrdinalIgnoreCase)
+                || uri.StartsWith("https://" + VirtualHost + "/", StringComparison.OrdinalIgnoreCase)
+                || uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                || uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)
+                || uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)
+                || uri.StartsWith("edge://", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static void OnResourceRequested(object sender, CoreWebView2WebResourceRequestedEventArgs e)
+        {
+            string uri = e.Request != null ? e.Request.Uri : "";
+            if (IsAllowed(uri)) return;
+            Program.LogWrite("BLOCKED external request: " + uri + " [" + e.ResourceContext + "]");
+            try
+            {
+                e.Response = EditorWindow.SharedEnvironment.CreateWebResourceResponse(
+                    new MemoryStream(), 403, "Forbidden", "Content-Type: text/plain\r\n");
+            }
+            catch (Exception ex) { Program.LogWrite("Block response failed: " + ex.Message); }
+        }
+    }
+
     sealed class EditorWindow
     {
         const string CLASS_NAME = "DrawioOleEditor";
-        const string VIRTUAL_HOST = "drawio.ole.local";
         const uint WS_POPUP = 0x80000000;
         const uint WS_CAPTION = 0x00C00000;
         const uint WS_SYSMENU = 0x00080000;
@@ -33,6 +76,7 @@ namespace DrawioOleServer
         IntPtr m_hwnd;
         CoreWebView2Controller m_controller;
         EmbedBridge m_bridge;
+        EventHandler<object> m_closeHandler;
 
         public static int ActiveWindowCount { get { lock (s_windows) return s_windows.Count; } }
 
@@ -49,8 +93,22 @@ namespace DrawioOleServer
 
         internal static void Shutdown()
         {
-            lock (s_windows) s_windows.Clear();
-            lock (s_byHwnd) s_byHwnd.Clear();
+            // Process is exiting: do not Close() Chromium controllers (fast-fail during CLR teardown).
+            // Detach handlers so no further callbacks fire into disposed objects.
+            lock (s_byHwnd)
+            {
+                foreach (EditorWindow w in s_byHwnd.Values) w.DetachResources();
+                s_byHwnd.Clear();
+            }
+            lock (s_windows)
+            {
+                foreach (EditorWindow w in s_windows.Values) w.DetachResources();
+                s_windows.Clear();
+            }
+            foreach (CoreWebView2Controller c in s_pendingClose)
+            {
+                try { OfflineWebView.Detach(c.CoreWebView2); } catch { }
+            }
             lock (s_pendingClose) s_pendingClose.Clear();
             s_env = null;
         }
@@ -61,6 +119,7 @@ namespace DrawioOleServer
         static void QueueControllerClose(CoreWebView2Controller controller)
         {
             if (controller == null) return;
+            try { OfflineWebView.Detach(controller.CoreWebView2); } catch { }
             lock (s_pendingClose) s_pendingClose.Add(controller);
             Program.PostSta(DrainPendingControllers);
         }
@@ -100,44 +159,69 @@ namespace DrawioOleServer
 
         EditorWindow(DrawioOleObject owner, IntPtr ownerHwnd) { m_owner = owner; m_ownerHwnd = ownerHwnd; }
 
+        void DetachResources()
+        {
+            if (m_controller != null)
+            {
+                try { OfflineWebView.Detach(m_controller.CoreWebView2); } catch { }
+            }
+            if (m_bridge != null) { m_bridge.Dispose(); m_bridge = null; }
+            if (m_closeHandler != null)
+            {
+                try { m_controller.CoreWebView2.WindowCloseRequested -= m_closeHandler; } catch { }
+                m_closeHandler = null;
+            }
+        }
+
         public static bool Open(DrawioOleObject owner, IntPtr ownerHwnd)
         {
             bool opened = false;
             Program.RunOnSta(() =>
             {
-                EditorWindow existing;
-                lock (s_windows) s_windows.TryGetValue(owner, out existing);
-                if (existing != null && Native.IsWindow(existing.m_hwnd))
-                {
-                    Native.ShowWindow(existing.m_hwnd, 9);
-                    BringToFront(existing.m_hwnd);
-                    opened = true;
-                    return;
-                }
-                Program.LogWrite("EditorWindow.Open creating new window, owner=" + owner.GetHashCode());
-                EditorWindow w = new EditorWindow(owner, ownerHwnd);
+                // Hold a server lock across WebView2 creation: a slow init must not be
+                // mistaken for an idle server by the 5s exit-check timer.
+                Program.AddLock(true);
                 try
                 {
-                    w.Create();
-                }
-                catch (Exception ex)
-                {
-                    Program.LogWrite("EditorWindow.Create failed: " + ex);
-                    if (w.m_hwnd != IntPtr.Zero)
+                    EditorWindow existing;
+                    lock (s_windows) s_windows.TryGetValue(owner, out existing);
+                    if (existing != null && Native.IsWindow(existing.m_hwnd))
                     {
-                        lock (s_byHwnd) s_byHwnd.Remove(w.m_hwnd);
-                        Native.DestroyWindow(w.m_hwnd);
-                        w.m_hwnd = IntPtr.Zero;
+                        Native.ShowWindow(existing.m_hwnd, 9);
+                        BringToFront(existing.m_hwnd);
+                        opened = true;
+                        return;
                     }
-                    return;
+                    Program.LogWrite("EditorWindow.Open creating new window, owner=" + owner.GetHashCode());
+                    EditorWindow w = new EditorWindow(owner, ownerHwnd);
+                    try
+                    {
+                        w.Create();
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.LogWrite("EditorWindow.Create failed: " + ex);
+                        w.DetachResources();
+                        CoreWebView2Controller controller = w.m_controller;
+                        w.m_controller = null;
+                        if (w.m_hwnd != IntPtr.Zero)
+                        {
+                            lock (s_byHwnd) s_byHwnd.Remove(w.m_hwnd);
+                            Native.DestroyWindow(w.m_hwnd);
+                            w.m_hwnd = IntPtr.Zero;
+                        }
+                        QueueControllerClose(controller);
+                        return;
+                    }
+                    lock (s_windows)
+                    {
+                        s_windows.Remove(owner);
+                        s_windows[owner] = w;
+                    }
+                    Program.LogWrite("Editor window opened hwnd=" + w.m_hwnd);
+                    opened = true;
                 }
-                lock (s_windows)
-                {
-                    s_windows.Remove(owner);
-                    s_windows[owner] = w;
-                }
-                Program.LogWrite("Editor window opened hwnd=" + w.m_hwnd);
-                opened = true;
+                finally { Program.AddLock(false); }
             });
             return opened;
         }
@@ -149,7 +233,11 @@ namespace DrawioOleServer
                 EditorWindow w;
                 lock (s_windows) s_windows.TryGetValue(owner, out w);
                 if (w != null && w.m_hwnd != IntPtr.Zero)
-                    Native.PostMessage(w.m_hwnd, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
+                {
+                    // Synchronous WM_CLOSE on the STA thread: the window is gone before
+                    // returning, so an immediate reopen cannot hit the closing-window race.
+                    Native.SendMessage(w.m_hwnd, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
+                }
                 else
                 {
                     lock (s_windows) s_windows.Remove(owner);
@@ -231,21 +319,22 @@ namespace DrawioOleServer
             try
             {
                 m_controller = Program.WaitPumped(SharedEnvironment.CreateCoreWebView2ControllerAsync(m_hwnd));
-                m_controller.Bounds = new Rectangle(0, 0, w, h);
+                m_controller.Bounds = new System.Drawing.Rectangle(0, 0, w, h);
                 m_controller.IsVisible = true;
                 CoreWebView2 webview = m_controller.CoreWebView2;
-                webview.Settings.AreDefaultScriptDialogsEnabled = false;
-                webview.WindowCloseRequested += (s, e) => Program.PostSta(() => CloseIfOwner(m_owner));
                 string webapp = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "webapp");
-                webview.SetVirtualHostNameToFolderMapping(VIRTUAL_HOST, webapp, CoreWebView2HostResourceAccessKind.Allow);
+                OfflineWebView.Configure(webview, webapp);
+                m_closeHandler = (s, e) => Program.PostSta(() => CloseIfOwner(m_owner));
+                webview.WindowCloseRequested += m_closeHandler;
                 m_bridge = new EmbedBridge(webview, m_owner, () => CloseIfOwner(m_owner));
-                string url = "http://" + VIRTUAL_HOST + "/index.html?embed=1&proto=json&spin=1&ui=atlas&saveAndExit=1";
+                string url = "http://" + OfflineWebView.VirtualHost + "/index.html?embed=1&proto=json&spin=1&ui=atlas&saveAndExit=1";
                 Program.LogWrite("Navigating to " + url);
                 webview.Navigate(url);
             }
             catch (Exception ex)
             {
                 Program.LogWrite("WebView2 initialization failed (install Microsoft Edge WebView2 Evergreen Runtime if missing): " + ex);
+                DetachResources();
                 throw;
             }
         }
@@ -272,7 +361,7 @@ namespace DrawioOleServer
                 if (m_controller != null)
                 {
                     int w = (int)(lParam.ToInt64() & 0xFFFF), h = (int)((lParam.ToInt64() >> 16) & 0xFFFF);
-                    if (w > 0 && h > 0) m_controller.Bounds = new Rectangle(0, 0, w, h);
+                    if (w > 0 && h > 0) m_controller.Bounds = new System.Drawing.Rectangle(0, 0, w, h);
                 }
                 return IntPtr.Zero;
             }
@@ -288,6 +377,7 @@ namespace DrawioOleServer
                 m_hwnd = IntPtr.Zero;
                 if (m_ownerHwnd != IntPtr.Zero && Native.IsWindow(m_ownerHwnd))
                     Native.SetForegroundWindow(m_ownerHwnd);
+                DetachResources();
                 CoreWebView2Controller controller = m_controller;
                 m_controller = null;
                 QueueControllerClose(controller);

@@ -20,8 +20,20 @@ function Set-Reg([string]$sub, [string]$name, [string]$value) {
   } finally { $k.Close() }
 }
 
+function Test-OwnedAssoc {
+  $k = $hive.OpenSubKey((Join-Path $hiveRoot '.drawio'))
+  if ($null -eq $k) { return $false }
+  try {
+    return ($k.GetValue('', $null) -eq 'DrawioOle.Document' -and
+            $k.GetValue('PersistentHandler', $null) -eq $handler)
+  } finally { $k.Close() }
+}
+
 function Backup-DrawioAssoc {
-  if (Test-Path $backup) { return }
+  # Keep the earliest backup only while the current association is still ours.
+  # If the user installed draw.io Desktop (or otherwise changed .drawio),
+  # refresh the backup so unregister restores their latest choice.
+  if ((Test-Path $backup) -and (Test-OwnedAssoc)) { return }
   $keyPath = Join-Path $hiveRoot '.drawio'
   $k = $hive.OpenSubKey($keyPath)
   $state = [ordered]@{ existed = ($null -ne $k); default = $null; persistentHandler = $null }

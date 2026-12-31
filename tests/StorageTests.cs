@@ -22,6 +22,18 @@ static class StorageTests
         RunTests.Assert(back.ModifiedUtc == data.ModifiedUtc, "ModifiedUtc roundtrip");
         Console.WriteLine("  OK serialize/deserialize");
         RunTests.Assert(OleStorage.DefaultDiagramXml.Contains("<mxGraphModel"), "DefaultDiagramXml");
+        byte[] corrupted = (byte[])bytes.Clone();
+        using (var ms = new System.IO.MemoryStream(corrupted))
+        using (var bw = new System.IO.BinaryWriter(ms))
+        {
+            ms.Position = corrupted.Length - 8;
+            bw.Write(long.MaxValue);
+        }
+        bool rejected = false;
+        try { OleStorage.Deserialize(corrupted); }
+        catch (System.IO.InvalidDataException) { rejected = true; }
+        RunTests.Assert(rejected, "Corrupt ModifiedUtc ticks rejected");
+        Console.WriteLine("  OK corrupt storage rejected");
         return 0;
     }
 }

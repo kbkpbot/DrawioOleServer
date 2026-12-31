@@ -68,6 +68,26 @@ static class PreviewTests
                 "Decimal SVG coordinates render fill (got " + c + ")");
         }
         Console.WriteLine("  OK decimal SVG coordinates render fill");
+
+        // Regression: style values must be escaped before being embedded in SVG attributes
+        string hostileXml = "<mxfile><diagram><mxGraphModel><root>" +
+            "<mxCell id=\"2\" value=\"A\" style=\"fillColor=#fff&quot; onload=&quot;alert(1);rounded=1;\" vertex=\"1\" parent=\"1\">" +
+            "<mxGeometry x=\"10\" y=\"10\" width=\"100\" height=\"50\" as=\"geometry\"/></mxCell>" +
+            "</root></mxGraphModel></diagram></mxfile>";
+        string escapedSvg = SvgNetPreviewConverter.XmlToSvg(hostileXml);
+        var parsed = System.Xml.Linq.XDocument.Parse(escapedSvg);
+        var rect = System.Linq.Enumerable.First(parsed.Descendants(), e => e.Name.LocalName == "rect");
+        RunTests.Assert(rect.Attribute("onload") == null, "XmlToSvg escapes style values");
+        Console.WriteLine("  OK XmlToSvg attribute escaping");
+
+        // Regression: negative viewBox origin must be preserved, not clipped to (0,0)
+        string offsetSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -20 100 50\">" +
+            "<rect x=\"-10\" y=\"-20\" width=\"100\" height=\"50\" fill=\"#6d6e71\"/></svg>";
+        int ow, oh;
+        Svg.SvgDocument odoc = SvgNetPreviewConverter.PreprocessSvg(offsetSvg, out ow, out oh);
+        RunTests.Assert(Math.Abs(odoc.ViewBox.MinX - (-10)) < 0.01 && Math.Abs(odoc.ViewBox.MinY - (-20)) < 0.01,
+            "PreprocessSvg preserves negative viewBox origin");
+        Console.WriteLine("  OK viewBox origin preserved");
         return 0;
     }
 }

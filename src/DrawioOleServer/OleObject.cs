@@ -108,16 +108,43 @@ namespace DrawioOleServer
             NotifyChanged();
         }
 
+        static void ReleaseCom(object o)
+        {
+            if (o != null && Marshal.IsComObject(o))
+            {
+                try { Marshal.ReleaseComObject(o); } catch { }
+            }
+        }
+
+        void SetSite(IOleClientSite site)
+        {
+            IOleClientSite old;
+            lock (m_sync) { old = m_site; m_site = site; }
+            if (!object.ReferenceEquals(old, site)) ReleaseCom(old);
+        }
+
         void MarkClosed()
         {
-            if (m_closed) return;
-            m_closed = true;
+            IAdviseSink[] sinks;
+            IOleClientSite site;
+            lock (m_sync)
+            {
+                if (m_closed) return;
+                m_closed = true;
+                sinks = new IAdviseSink[m_advises.Values.Count];
+                m_advises.Values.CopyTo(sinks, 0);
+                m_advises.Clear();
+                site = m_site;
+                m_site = null;
+            }
+            foreach (IAdviseSink sink in sinks) ReleaseCom(sink);
+            ReleaseCom(site);
             Program.AddActiveObject(-1);
             Program.CheckExitNow();
         }
 
         // --- IOleObject ---
-        public int SetClientSite(IOleClientSite pClientSite) { Program.NoteActivity(); lock (m_sync) m_site = pClientSite; return Native.S_OK; }
+        public int SetClientSite(IOleClientSite pClientSite) { Program.NoteActivity(); SetSite(pClientSite); return Native.S_OK; }
         public int GetClientSite(out IOleClientSite ppClientSite) { lock (m_sync) ppClientSite = m_site; return Native.S_OK; }
         public int SetHostNames(string szContainerApp, string szContainerObj) { return Native.S_OK; }
         public int Close(uint dwSaveOption)
@@ -139,16 +166,18 @@ namespace DrawioOleServer
         {
             Program.LogWrite("DoVerb " + iVerb);
             Program.NoteActivity();
-            if (pActiveSite != null) lock (m_sync) m_site = pActiveSite;
+            if (pActiveSite != null) SetSite(pActiveSite);
             if (iVerb == Native.OLEIVERB_PRIMARY || iVerb == Native.OLEIVERB_OPEN ||
                 iVerb == Native.OLEIVERB_INPLACEACTIVATE || iVerb == Native.OLEIVERB_UIACTIVATE)
             {
                 IntPtr ownerHwnd = hwndParent;
-                if (ownerHwnd == IntPtr.Zero && m_site != null)
+                IOleClientSite clientSite;
+                lock (m_sync) clientSite = m_site;
+                if (ownerHwnd == IntPtr.Zero && clientSite != null)
                 {
                     try
                     {
-                        IOleInPlaceSite site = (IOleInPlaceSite)m_site;
+                        IOleInPlaceSite site = (IOleInPlaceSite)clientSite;
                         site.GetWindow(out ownerHwnd);
                     }
                     catch { ownerHwnd = IntPtr.Zero; }
@@ -181,7 +210,17 @@ namespace DrawioOleServer
             }
             return Native.S_OK;
         }
-        public int Unadvise(uint dwConnection) { lock (m_sync) m_advises.Remove(dwConnection); return Native.S_OK; }
+        public int Unadvise(uint dwConnection)
+        {
+            IAdviseSink sink;
+            lock (m_sync)
+            {
+                if (!m_advises.TryGetValue(dwConnection, out sink)) return Native.E_FAIL;
+                m_advises.Remove(dwConnection);
+            }
+            ReleaseCom(sink);
+            return Native.S_OK;
+        }
         public int EnumAdvise(out IntPtr ppenumAdvise) { ppenumAdvise = IntPtr.Zero; return Native.E_NOTIMPL; }
         public int GetMiscStatus(uint dwAspect, out uint pdwStatus)
         {
@@ -364,9 +403,11 @@ namespace DrawioOleServer
         static IntPtr AllocGlobal(byte[] bytes)
         {
             IntPtr hg = Native.GlobalAlloc(0x0002, new UIntPtr((uint)bytes.Length));
+            if (hg == IntPtr.Zero) throw new OutOfMemoryException("GlobalAlloc failed");
             IntPtr p = Native.GlobalLock(hg);
-            Marshal.Copy(bytes, 0, p, bytes.Length);
-            Native.GlobalUnlock(hg);
+            if (p == IntPtr.Zero) { Native.GlobalFree(hg); throw new OutOfMemoryException("GlobalLock failed"); }
+            try { Marshal.Copy(bytes, 0, p, bytes.Length); }
+            finally { Native.GlobalUnlock(hg); }
             return hg;
         }
 
@@ -458,7 +499,13 @@ namespace DrawioOleServer
             }
             return fetched == celt ? Native.S_OK : Native.S_FALSE;
         }
-        public int Skip(uint celt) { m_index += (int)celt; return m_index <= m_items.Length ? Native.S_OK : Native.S_FALSE; }
+        public int Skip(uint celt)
+        {
+            long next = (long)m_index + celt;
+            if (next > m_items.Length) { m_index = m_items.Length; return Native.S_FALSE; }
+            m_index = (int)next;
+            return Native.S_OK;
+        }
         public int Reset() { m_index = 0; return Native.S_OK; }
         public int Clone(out IEnumFORMATETC ppenum) { ppenum = new EnumFormatEtcImpl(m_index); return Native.S_OK; }
     }
@@ -484,7 +531,13 @@ namespace DrawioOleServer
             }
             return fetched == celt ? Native.S_OK : Native.S_FALSE;
         }
-        public int Skip(uint celt) { m_index += (int)celt; return m_index <= m_items.Length ? Native.S_OK : Native.S_FALSE; }
+        public int Skip(uint celt)
+        {
+            long next = (long)m_index + celt;
+            if (next > m_items.Length) { m_index = m_items.Length; return Native.S_FALSE; }
+            m_index = (int)next;
+            return Native.S_OK;
+        }
         public int Reset() { m_index = 0; return Native.S_OK; }
         public int Clone(out IEnumOLEVERB ppenum) { ppenum = new EnumOleVerbImpl(m_index); return Native.S_OK; }
     }

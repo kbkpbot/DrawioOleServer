@@ -92,6 +92,47 @@ static class ComContract
         RunTests.Assert(hasMf && hasEmf, "EnumFormatEtc exposes both metafile formats");
         Marshal.ReleaseComObject(dobj);
         Console.WriteLine("  OK EnumFormatEtc");
+
+        // Regression: multi-sink Advise, cookie semantics, aspect validation, Clone index, offline guard
+        var local = new DrawioOleObject();
+        var s1 = new TestSink();
+        var s2 = new TestSink();
+        uint c1, c2;
+        RunTests.Assert(local.Advise(s1, out c1) == Native.S_OK, "Advise sink 1");
+        RunTests.Assert(local.Advise(s2, out c2) == Native.S_OK, "Advise sink 2");
+        RunTests.Assert(c1 != c2, "Advise returns distinct cookies");
+        RunTests.Assert(local.Unadvise(c1) == Native.S_OK, "Unadvise valid cookie");
+        RunTests.Assert(local.Unadvise(c1) == Native.E_FAIL, "Unadvise unknown cookie fails");
+        RunTests.Assert(local.Draw(2 /*DVASPECT_THUMBNAIL*/, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.DV_E_ASPECT, "Draw rejects invalid aspect");
+        var enFmt = new EnumFormatEtcImpl();
+        IntPtr buf = Marshal.AllocHGlobal(2 * Marshal.SizeOf(typeof(Native.FORMATETC)));
+        uint got;
+        RunTests.Assert(enFmt.Next(2, buf, out got) == Native.S_OK && got == 2, "EnumFormatEtc Next");
+        IEnumFORMATETC fmtClone;
+        enFmt.Clone(out fmtClone);
+        RunTests.Assert(fmtClone.Next(1, buf, out got) == Native.S_OK && got == 1, "EnumFormatEtc.Clone preserves index");
+        Marshal.FreeHGlobal(buf);
+        var enVerb = new EnumOleVerbImpl();
+        IntPtr vbuf = Marshal.AllocHGlobal(2 * Marshal.SizeOf(typeof(Native.OLEVERB)));
+        RunTests.Assert(enVerb.Skip(1) == Native.S_OK, "EnumOleVerb Skip");
+        IEnumOLEVERB verbClone;
+        enVerb.Clone(out verbClone);
+        RunTests.Assert(verbClone.Next(2, vbuf, out got) == Native.S_FALSE && got == 1, "EnumOleVerb.Clone preserves index");
+        Marshal.FreeHGlobal(vbuf);
+        RunTests.Assert(OfflineWebView.IsAllowed("http://drawio.ole.local/index.html"), "Local virtual host allowed");
+        RunTests.Assert(!OfflineWebView.IsAllowed("https://fonts.googleapis.com/css?family=Helvetica"), "External font blocked");
+        RunTests.Assert(!OfflineWebView.IsAllowed("https://cdn1.iconfinder.com/x.png"), "External image blocked");
+        Console.WriteLine("  OK COM contract regressions");
         return 0;
+    }
+
+    sealed class TestSink : IAdviseSink
+    {
+        public int OnDataChange(ref Native.FORMATETC pFormatetc, ref Native.STGMEDIUM pStgMedium) { return 0; }
+        public int OnViewChange(uint dwAspect, int lindex) { return 0; }
+        public int OnRename(IntPtr pmk) { return 0; }
+        public int OnSave() { return 0; }
+        public int OnClose() { return 0; }
     }
 }

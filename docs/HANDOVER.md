@@ -1,7 +1,7 @@
 # draw.io OLE 服务器 — 交接文档
 
 > 面向接手本项目的智能体。目标是用最少时间理解现状、避免重踩已解决的坑、并能安全继续开发。
-> 最后更新：2026-12-31（master `8372747` + 审核整改）
+> 最后更新：2026-12-31（master `aff5275` + 第二轮审核整改）
 
 ## 1. 项目目标与当前状态
 
@@ -21,7 +21,7 @@
 | `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md` | 设计规格（权威需求来源） |
 | `docs/superpowers/plans/2026-12-30-ole-drawio-server.md` | 8 任务实施计划 |
 | `docs/acceptance-notes.md` | 各轮验收记录与已知限制 |
-| `build.ps1` | Roslyn `csc.exe` 编译 Server 与 Tests，复制 vendor/webapp/fixtures 到 `out/`；cx `/win32icon:webapp\favicon.ico` |
+| `build.ps1` | Roslyn `csc.exe` 编译 Server 与 Tests，每次同步 vendor/webapp/fixtures 到 `out/`；cx `/win32icon:webapp\favicon.ico` |
 | `scripts/setup-dependencies.ps1` | 从本机 draw.io Desktop `app.asar` 解包 webapp；下载 SVG.NET 等 NuGet DLL 到 `vendor/` |
 | `scripts/register.ps1` / `verify-registry.ps1` | HKCU/HKLM 注册与 13 项严格校验（含 `.drawio` PersistentHandler） |
 | `scripts/install.ps1` | 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`（`-Machine` 装 Program Files），含许可文本与卸载 |
@@ -35,7 +35,7 @@
 | `src/DrawioOleServer/PersistFile.cs` | `.drawio`/`.xml`/xmlpng（`tEXt`/`zTXt` `drawio`/`mxGraphModel`/`mxfile`）解析 |
 | `src/DrawioOleServer/PreviewConverter.cs` | SVG 预处理、SVG.NET→EMF、EMF→WMF 记录重放、`PngToEmf` 回退、依赖自检 |
 | `src/DrawioOleServer/PreviewRenderer.cs` | **隐藏离屏 WebView2** 调内嵌 draw.io 导出官方 SVG（首次插入预览的主路径） |
-| `src/DrawioOleServer/EditorWindow.cs` | 独立编辑窗口（静态 WndProc + `hWnd→实例` 映射、owned 顶层窗口、瞬时置顶、共享 WebView2 Environment） |
+| `src/DrawioOleServer/EditorWindow.cs` | 独立编辑窗口（静态 WndProc + `hWnd→实例` 映射、owned 顶层窗口、瞬时置顶、共享 WebView2 Environment、`OfflineWebView` 出网白名单） |
 | `src/DrawioOleServer/EmbedBridge.cs` | `embed=1&proto=json` shim 与消息处理（init/load/save/export/exit） |
 | `tests/*.cs` | 6+1 个测试套件：`ComContract`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`RealFileTests` |
 | `LICENSE-Apache-2.0.txt`、`LICENSE-MS-PL.txt`、`LICENSE-MIT.txt`、`NOTICE` | 第三方许可与署名 |
@@ -57,7 +57,8 @@
 - `WM_CLOSE` 交 `DefWindowProc` 处理；清理放在 `WM_DESTROY`：**绝不要在其中同步调用 `IOleClientSite::SaveObject()`**（反向重入 WPS UI 线程会死锁约 15 秒，X 看似无响应）。WebView2 Controller 用 `Program.PostSta` 异步释放，但 `WM_DESTROY` 只把待关 Controller 放进 `s_pendingClose` 队列；下一次 `EditorWindow.Create()` 在新建 Controller 前先 `DrainPendingControllers()` 同步排空，避免旧 Controller 尚未 Close 就创建新 Controller 导致 `0x80070578`（关闭后重开失败）。
 - 任何初始化失败**只写日志、不弹 MessageBox**（弹窗会在 COM 激活与自动化测试中挂起进程）；`EditorWindow.Open` 失败时清理临时窗口并返回 `false`，`DoVerb` 返回 `E_FAIL`；`RunTests` 捕获套件异常并确保退出。
 - WebView2 `AreDefaultScriptDialogsEnabled = false` 防止 `beforeunload` JS 对话框阻塞关闭；`IsVisible = true` 且窗口创建在 `ShowWindow` 之后（否则 Chromium 子窗口隐藏）。
-- 每个服务器进程使用**独立的 WebView2 user-data 目录**（`drawio-ole-server-wv2-<pid>`）；共享目录会在新旧进程重叠时触发 Chromium profile 锁。
+- 每个服务器进程使用**独立的 WebView2 user-data 目录**（`drawio-ole-server-wv2-<pid>`）；共享目录会在新旧进程重叠时触发 Chromium profile 锁。启动与退出时 `Program.CleanupWebView2Temp()` 删除本进程目录及 owner pid 已退出的陈旧目录，避免 `%TEMP%` 堆积。
+- `OfflineWebView.Configure()` 在两个 WebView2 实例（编辑窗口与隐藏预览）上注册 `WebResourceRequested` 白名单，仅放行 `drawio.ole.local` / `data:` / `blob:` / `about:` / `edge://`，其余请求一律返回 403；`setup-dependencies.ps1` 同时将 `index.html` 的 CSP 收紧为 `connect-src 'self'; img-src 'self' data:;`。解绑时调用 `OfflineWebView.Detach()` 与 `EmbedBridge.Dispose()`，并释放事件订阅与等待事件。
 
 ### 3.3 服务器 lifetime
 - **单一 5 秒周期定时器轮询 + 30 秒空闲退出**（`Program.IdleExitMs`）：任何 OLE 入口调用 `NoteActivity()` 仅刷新 `s_lastActivityTicks`，不取消定时器；`CoInitialize` 后由 `InitStaPump()` 启动周期检查，无锁、无编辑窗口且空闲满 30 秒才退出；处理退出消息前二次校验 `ShouldQuitNow()` 消除竞态。
@@ -102,7 +103,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
 构建环境：Windows、VS 2022 Community（Roslyn `csc.exe`）、.NET Framework 4.8 运行时（4.7.2 引用程序集）、Windows SDK 10.0.26100、WebView2 Evergreen Runtime。**所有 `.ps1` 必须纯 ASCII**（Windows PowerShell 5.1 以 ANSI 读取无 BOM UTF-8，中文注释会吞掉下一行赋值）。
 
 2026-12-31 审核整改要点：
-- `setup-dependencies.ps1` 解包后自动把 `webapp/js/PreConfig.js` 的 `EXPORT_URL`/`PLANT_URL` 占位符置 `null`，并对 5 个 NuGet DLL 做固定 SHA256 校验；`scripts/verify-offline.ps1` 校验离线配置与许可文件，已纳入全量验收。
+- `setup-dependencies.ps1` 解包后自动把 `webapp/js/PreConfig.js` 的 `EXPORT_URL`/`PLANT_URL` 置 `null`、收紧 `index.html` CSP，并对 5 个 NuGet DLL 做固定 SHA256 校验；`scripts/verify-offline.ps1` 校验 PreConfig、CSP、WebView2 拦截代码与许可文件，已纳入全量验收。
 - `register.ps1` 首次注册前把 `.drawio` 原关联备份到 `%LOCALAPPDATA%\DrawioOleServerAssoc\drawio-assoc-{user,machine}.json`，反注册/卸载按备份恢复，不再删除整个 `.drawio` 键；`install.ps1` 复用 `register.ps1`，消除重复注册表逻辑；`acceptance.ps1` 用 `try/finally` 恢复验收前的注册状态。
 - 服务端日志改到 `%LOCALAPPDATA%\DrawioOleServer\drawio-ole-server.log`，行首含 `[pid:tid]`、2 MB 轮转、进程内加锁；`test-ppt-edit.ps1` 仅校验本次新增且匹配本次存活 pid 的日志，避免旧日志假阳性。
 - `scripts/_sample.ps1` 统一优选文件名仅含一个点的 `.drawio` 样本（规避 WPS 多点号文件名缺陷）；多项验收脚本去掉硬编码 `E:\OLE` 并补齐弱断言。
@@ -116,6 +117,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
   - 反注册后可打开已保存 pptx 且 OLE 形状与 EMF 正常
 - 关键提交：`977f3bd`（隐藏渲染）、`58bf5f8`（预览图层/圆角/图标/关闭）、`bb65ee0`（静态 WndProc/延迟退出/独立 profile/owned 窗口）、`17e40a2`（基于活动时间的空闲退出）。
 - 2026-12-31 审核整改：周期空闲退出定时器、`RunOnSta` 句柄竞态、`.drawio` 关联备份恢复、离线 URL 置空与依赖哈希、日志与验收可信度、COM `Advise`/`Clone`/`Draw` 规范、MIT 许可全文、WebView2 Controller 排空与无弹窗错误处理；已完成编译与 `DrawioOleServer.Tests.exe all` 全套件（`ALL PASS`），全量 Office/WPS 验收与 Word 人工验证仍待执行。
+- 2026-12-31 第二轮审核整改（`aff5275` 之后）：WebView2 出网白名单与严格 CSP、WebView2 user-data 目录清理、`build.ps1` 每次同步 `out/webapp`、编辑器创建期锁与同步 `WM_CLOSE`、`Ensure`/`Open` 失败路径清理、`register.ps1` 关联备份刷新、COM 引用与 GDI/HGLOBAL 异常释放、跨进程日志 Mutex、`OleStorage` 损坏 ticks 校验、`XmlToSvg` 属性转义与 viewBox 原点保留、回归测试补齐；全套件 `ALL PASS`，`verify-offline.ps1` 通过，反注册关联刷新与恢复验证通过。
 
 ## 6. 已知限制与待办
 
@@ -123,7 +125,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
 2. **WMF 回退保真**：`CF_METAFILEPICT` 由 EMF GDI 记录重放生成，EMF+ 专有记录不进入 WMF；复杂渐变/阴影在旧版 WMF 消费者中可能简化。真矢量 EMF (`CF_ENHMETAFILE`) 不受影响。
 3. **32 位 Office**：目前仅 x64；如需支持需增编 x86 并按 Office 位数安装。
 4. **安装包与签名**：目前是脚本部署，无 MSI/签名；如需企业分发需补。
-5. **临时 profile 目录**：`%TEMP%\drawio-ole-server-wv2-<pid>` 未在退出时删除；若长期运行可在安装/卸载脚本中清理陈旧目录。
+5. **临时 profile 目录**：启动与退出时清理本进程及 owner pid 已退出的 `%TEMP%\drawio-ole-server-wv2-<pid>`；若 Chromium 后台进程仍占用文件，会在下次启动时再次尝试清理。
 6. **延迟的 Minor 项**（见 `docs/acceptance-notes.md`）：初始 Bounds 用外窗尺寸、PreviewTests 未校验字形记录、WMF 回退保真、32 位 Office 与安装包/签名。前述日志路径、重复 OK 行、`Serialize` 写 `UtcNow`、注册脚本重复逻辑均已在 2026-12-31 整改中修复。
 
 ## 7. 接手建议

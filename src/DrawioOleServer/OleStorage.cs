@@ -120,6 +120,8 @@ namespace DrawioOleServer
                 byte[] emf = br.ReadBytes(emfLen);
                 int cx = br.ReadInt32(); int cy = br.ReadInt32();
                 long ticks = br.ReadInt64();
+                if (ticks < 0 || ticks > DateTime.MaxValue.Ticks)
+                    throw new InvalidDataException("Invalid ModifiedUtc ticks");
                 return new DiagramData {
                     Xml = xml, PreviewPng = png, PreviewEmf = emf,
                     ExtentHimetric = new Native.SIZE { cx = cx, cy = cy },
@@ -148,7 +150,8 @@ namespace DrawioOleServer
             {
                 try { return Deserialize(blob); }
                 catch (InvalidDataException) { }
-                catch (EndOfStreamException) { }
+                catch (IOException) { }
+                catch (ArgumentOutOfRangeException) { }
             }
             byte[] xmlBytes = TryReadStream(stg, "DiagramXml");
             return new DiagramData {
