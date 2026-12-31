@@ -67,6 +67,8 @@ To create a release ZIP locally: `powershell -NoProfile -ExecutionPolicy Bypass 
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine
 ```
 
+The install directory is configurable with `-Dest <path>` on any drive (must be repeated on `-Uninstall`), e.g. `-Machine -Dest D:\Apps\DrawioOleServer`; the HKLM registration points to that path.
+
 ## Architecture
 
 | Component | Responsibility |

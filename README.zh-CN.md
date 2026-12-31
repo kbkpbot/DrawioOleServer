@@ -67,6 +67,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine
 ```
 
+安装目录可用 `-Dest <路径>` 指定到任意盘符（卸载时需传入相同的 `-Dest`），例如 `-Machine -Dest D:\Apps\DrawioOleServer`；HKLM 注册会指向该路径。
+
 ## 架构
 
 | 组件 | 职责 |

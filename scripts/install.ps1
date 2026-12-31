@@ -1,7 +1,8 @@
-param([switch]$Uninstall, [switch]$Machine)
+param([switch]$Uninstall, [switch]$Machine, [string]$Dest)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$dest = if ($Machine) { Join-Path $env:ProgramFiles 'DrawioOleServer' } else { Join-Path $env:LOCALAPPDATA 'DrawioOleServer' }
+$defaultDest = if ($Machine) { Join-Path $env:ProgramFiles 'DrawioOleServer' } else { Join-Path $env:LOCALAPPDATA 'DrawioOleServer' }
+$dest = if ($Dest) { [IO.Path]::GetFullPath($Dest).TrimEnd('\') } else { $defaultDest }
 if ($Uninstall) {
   & (Join-Path $root 'scripts\register.ps1') -Unregister -Machine:$Machine
   Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
