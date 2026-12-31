@@ -1,7 +1,7 @@
 # draw.io OLE 服务器 — 交接文档
 
 > 面向接手本项目的智能体。目标是用最少时间理解现状、避免重踩已解决的坑、并能安全继续开发。
-> 最后更新：2026-12-31（master `aff5275` + 第二轮审核整改）
+> 最后更新：2026-12-31（`f424a30`）。接手智能体请先读 `docs/AGENT-HANDOVER.md`（速启清单与操作红线），本文为详细技术手册。
 
 ## 1. 项目目标与当前状态
 
@@ -12,7 +12,7 @@
 - 双击对象弹出**独立顶层 draw.io 编辑窗口**（离线、WebView2 + 内置 draw.io webapp），右上角 X 可关闭，关闭后再次双击可重新打开；
 - 编辑保存后图 XML 与预览回流到文档中的 OLE 复合文档；文档可独立分发。
 
-**当前状态：功能实现完成，全量验收 `scripts/acceptance.ps1` 通过（`ACCEPTANCE PASS`）。** 代码在 `master`，工作区干净；`vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx` 均在 `.gitignore` 中由脚本生成/用户放置，不入库。
+**当前状态：功能实现完成，两轮审核整改已提交（`aff5275`、`f424a30`），工作区干净。** 整改前完整 `scripts/acceptance.ps1` 曾通过（`ACCEPTANCE PASS`）；整改后已通过编译、六个单元测试套件、`verify-offline.ps1` 与 `.drawio` 关联恢复实测，但**完整 Office/WPS 验收、Word UI 人工验证与抓包验证仍待执行**。仓库无 remote，历史上仅 commit 不 push；`vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`.workbuddy/` 均在 `.gitignore` 中，不入库。
 
 ## 2. 文件结构地图
 
@@ -95,9 +95,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 .\out\DrawioOleServer.Tests.exe all
 .\out\DrawioOleServer.Tests.exe realfile "E:\path\to\diagram.drawio"
 
-# 每用户安装 / 卸载（会注册/反注册 .drawio 关联；卸载会清掉关联）
+# 每用户安装 / 卸载（首次注册前备份 .drawio 原关联；卸载按备份精确恢复）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall
+
+# 带超时保护的单元测试（异常弹窗场景下不要直接运行 Tests.exe）
+. .\scripts\_test-run.ps1
+Invoke-TestSuite @('all')
 ```
 
 构建环境：Windows、VS 2022 Community（Roslyn `csc.exe`）、.NET Framework 4.8 运行时（4.7.2 引用程序集）、Windows SDK 10.0.26100、WebView2 Evergreen Runtime。**所有 `.ps1` 必须纯 ASCII**（Windows PowerShell 5.1 以 ANSI 读取无 BOM UTF-8，中文注释会吞掉下一行赋值）。
@@ -105,17 +109,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
 2026-12-31 审核整改要点：
 - `setup-dependencies.ps1` 解包后自动把 `webapp/js/PreConfig.js` 的 `EXPORT_URL`/`PLANT_URL` 置 `null`、收紧 `index.html` CSP，并对 5 个 NuGet DLL 做固定 SHA256 校验；`scripts/verify-offline.ps1` 校验 PreConfig、CSP、WebView2 拦截代码与许可文件，已纳入全量验收。
 - `register.ps1` 首次注册前把 `.drawio` 原关联备份到 `%LOCALAPPDATA%\DrawioOleServerAssoc\drawio-assoc-{user,machine}.json`，反注册/卸载按备份恢复，不再删除整个 `.drawio` 键；`install.ps1` 复用 `register.ps1`，消除重复注册表逻辑；`acceptance.ps1` 用 `try/finally` 恢复验收前的注册状态。
-- 服务端日志改到 `%LOCALAPPDATA%\DrawioOleServer\drawio-ole-server.log`，行首含 `[pid:tid]`、2 MB 轮转、进程内加锁；`test-ppt-edit.ps1` 仅校验本次新增且匹配本次存活 pid 的日志，避免旧日志假阳性。
+- 服务端日志改到 `%LOCALAPPDATA%\DrawioOleServer\drawio-ole-server.log`，行首含 `[pid:tid]`、2 MB 轮转、进程内锁 + 跨进程命名 Mutex `Local\DrawioOleServerLog`；`test-ppt-edit.ps1` 仅校验本次新增且匹配本次存活 pid 的日志，避免旧日志假阳性。
+- `scripts/_test-run.ps1` 的 `Invoke-TestSuite` 使用 .NET `Process` 可靠读取退出码，180 秒超时后强杀 Tests.exe 与新启动的服务器进程，并同时校验 `ALL PASS`；`test-clipboard.ps1` 与 `acceptance.ps1` 均改走该辅助函数。
 - `scripts/_sample.ps1` 统一优选文件名仅含一个点的 `.drawio` 样本（规避 WPS 多点号文件名缺陷）；多项验收脚本去掉硬编码 `E:\OLE` 并补齐弱断言。
 
 ## 5. 验收基线
 
-- `scripts/acceptance.ps1` → `ACCEPTANCE PASS`：
+- 2026-12-30 整改前基线（`scripts/acceptance.ps1` → `ACCEPTANCE PASS`）：
   - 6 个单元测试套件 + `RealFileTests`（隐藏渲染与编辑器导出一致性、重开只读存储、SIMD 依赖、CF_METAFILEPICT、xmlpng）
   - PowerPoint / WPS 插入真实文件（`p15_01_ABS刹车系统.drawio`、`图1.15_模型火车控制系统.drawio`）显示完整矢量图
   - `OLEIVERB_SHOW` 不弹窗，`SC_CLOSE` 与真实鼠标点 X 关闭编辑器，关闭后二次双击重开
   - 反注册后可打开已保存 pptx 且 OLE 形状与 EMF 正常
-- 关键提交：`977f3bd`（隐藏渲染）、`58bf5f8`（预览图层/圆角/图标/关闭）、`bb65ee0`（静态 WndProc/延迟退出/独立 profile/owned 窗口）、`17e40a2`（基于活动时间的空闲退出）。
+- 关键提交：`977f3bd`（隐藏渲染）、`58bf5f8`（预览图层/圆角/图标/关闭）、`bb65ee0`（静态 WndProc/延迟退出/独立 profile/owned 窗口）、`17e40a2`（基于活动时间的空闲退出）、`8372747`（首版智能体交接文档）、`aff5275`（首轮审核整改）、`f424a30`（第二轮全面修复与资源/内存泄露加固）。
 - 2026-12-31 审核整改：周期空闲退出定时器、`RunOnSta` 句柄竞态、`.drawio` 关联备份恢复、离线 URL 置空与依赖哈希、日志与验收可信度、COM `Advise`/`Clone`/`Draw` 规范、MIT 许可全文、WebView2 Controller 排空与无弹窗错误处理；已完成编译与 `DrawioOleServer.Tests.exe all` 全套件（`ALL PASS`），全量 Office/WPS 验收与 Word 人工验证仍待执行。
 - 2026-12-31 第二轮审核整改（`aff5275` 之后）：WebView2 出网白名单与严格 CSP、WebView2 user-data 目录清理、`build.ps1` 每次同步 `out/webapp`、编辑器创建期锁与同步 `WM_CLOSE`、`Ensure`/`Open` 失败路径清理、`register.ps1` 关联备份刷新、COM 引用与 GDI/HGLOBAL 异常释放、跨进程日志 Mutex、`OleStorage` 损坏 ticks 校验、`XmlToSvg` 属性转义与 viewBox 原点保留、回归测试补齐；全套件 `ALL PASS`，`verify-offline.ps1` 通过，反注册关联刷新与恢复验证通过。
 
@@ -130,6 +135,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
 
 ## 7. 接手建议
 
-- 从 `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md` 与本文第 3 节读起，再按 `Program.cs → OleObject.cs → EditorWindow.cs → EmbedBridge.cs → PreviewRenderer.cs` 顺序看代码。
+- 先读 `docs/AGENT-HANDOVER.md`（速启清单与红线），再读 `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md` 与本文第 3 节，然后按 `Program.cs → OleObject.cs → EditorWindow.cs → EmbedBridge.cs → PreviewRenderer.cs` 顺序看代码。
 - 任何涉及窗口/WndProc、OLE 注册、退出条件、预览格式的改动，都必须跑 `scripts/acceptance.ps1` 全量验收，尤其是 `test-reopen-editor*.ps1` 与 `test-x-click.ps1`。
 - 若需提高预览性能：可复用已缓存的 `PreviewRenderer` 实例，当前每次 `RebuildPreview` 通过 `RequestInitialLoad + ExportSvg` 复用同一个隐藏 WebView2，单次约 0.1–0.3 秒。
