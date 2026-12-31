@@ -19,7 +19,7 @@ Copy-Item (Join-Path $root 'NOTICE') $dest -Force
 Copy-Item (Join-Path $root 'LICENSE') $dest -Force
 Copy-Item (Join-Path $root 'LICENSE-MS-PL.txt') $dest -Force
 Copy-Item (Join-Path $root 'LICENSE-MIT.txt') $dest -Force
-& (Join-Path $root 'scripts\register.ps1') -Machine:$Machine
+& (Join-Path $root 'scripts\register.ps1') -Machine:$Machine -ExePath (Join-Path $dest 'DrawioOleServer.exe')
 if (-not $?) { throw 'Registration failed' }
 & (Join-Path $root 'scripts\verify-registry.ps1') -Machine:$Machine -ExePath (Join-Path $dest 'DrawioOleServer.exe')
 Write-Host "INSTALLED $dest"

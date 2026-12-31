@@ -1,4 +1,4 @@
-param([switch]$Unregister, [switch]$Machine)
+param([switch]$Unregister, [switch]$Machine, [string]$ExePath)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $base = if ($Machine) { 'HKLM:\SOFTWARE\Classes' } else { 'HKCU:\Software\Classes' }
@@ -7,7 +7,8 @@ $hiveRoot = if ($Machine) { 'SOFTWARE\Classes' } else { 'Software\Classes' }
 $clsid = '{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}'
 $handler = '{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}'
 $cat = '{89BCB740-6119-101A-BCB7-00DD010655AF}'
-$exe = "`"$root\out\DrawioOleServer.exe`""
+if (-not $ExePath) { $ExePath = Join-Path $root 'out\DrawioOleServer.exe' }
+$exe = "`"$ExePath`""
 $backupDir = Join-Path $env:LOCALAPPDATA 'DrawioOleServerAssoc'
 $backupName = if ($Machine) { 'drawio-assoc-machine.json' } else { 'drawio-assoc-user.json' }
 $backup = Join-Path $backupDir $backupName
