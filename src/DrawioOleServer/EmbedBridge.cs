@@ -52,9 +52,35 @@ namespace DrawioOleServer
                     };
                 } catch (e4) {}
             }
+            // Production-safe close guard: keep the EditorUi instance in a closure (no global
+            // test hook) so the native WM_CLOSE handler can ask whether the diagram is modified.
+            var __oleUi = null, __oleHookInstalled = false;
+            var __oleInstallCloseGuard = function(){
+                if (__oleHookInstalled || !window.EditorUi || !EditorUi.prototype ||
+                    typeof EditorUi.prototype.init != 'function') return;
+                __oleHookInstalled = true;
+                var origInit = EditorUi.prototype.init;
+                EditorUi.prototype.init = function(){
+                    __oleUi = this;
+                    return origInit.apply(this, arguments);
+                };
+                // Narrow read-only/action hooks; the EditorUi instance stays private to the closure.
+                window.__oleQueryModified = function(){
+                    return !!( __oleUi && __oleUi.editor && __oleUi.editor.modified );
+                };
+                window.__oleSaveAndExit = function(){
+                    if (__oleUi && __oleUi.actions) {
+                        var save = __oleUi.actions.get('save');
+                        if (save) save.funct(true);
+                    }
+                };
+            };
             window.addEventListener('DOMContentLoaded', __oleInstallHook, true);
             window.addEventListener('load', __oleInstallHook, true);
+            window.addEventListener('DOMContentLoaded', __oleInstallCloseGuard, true);
+            window.addEventListener('load', __oleInstallCloseGuard, true);
             setTimeout(__oleInstallHook, 0);
+            setTimeout(__oleInstallCloseGuard, 0);
         })();";
 
         readonly CoreWebView2 m_webview;
@@ -97,7 +123,6 @@ namespace DrawioOleServer
             if (!WaitPumped(m_loaded, timeoutMs)) throw new TimeoutException("Editor load timed out");
         }
         bool m_pendingClose;
-        bool m_requestedSaveOnExit;
         bool m_testExportOnly;
 
         bool m_disposed;
@@ -146,6 +171,25 @@ namespace DrawioOleServer
         }
 
         public void SetInitialXml(string xml) { m_initialXml = xml; }
+
+        // Async query: never pump or block inside WM_CLOSE (pumping there can re-enter
+        // OLE calls from the container and deadlock the cross-apartment STA/RPC loop).
+        internal void QueryModified(Action<bool> callback)
+        {
+            m_webview.ExecuteScriptAsync("window.__oleQueryModified ? window.__oleQueryModified() : false")
+                .ContinueWith(t => {
+                    bool modified = false;
+                    try { modified = string.Equals(t.Result, "true", StringComparison.OrdinalIgnoreCase); }
+                    catch (Exception ex) { Program.LogWrite("QueryModified failed: " + ex.Message); }
+                    Program.RunOnSta(() => callback(modified));
+                });
+        }
+
+        internal void SaveAndExit()
+        {
+            try { m_webview.ExecuteScriptAsync("window.__oleSaveAndExit && window.__oleSaveAndExit()"); }
+            catch (Exception ex) { Program.LogWrite("SaveAndExit failed: " + ex.Message); }
+        }
 
         public void RequestInitialLoad(string xml)
         {
@@ -233,8 +277,8 @@ namespace DrawioOleServer
                         Program.LogWrite("EDITOR SAVED: xml=" + (m_xml == null ? 0 : m_xml.Length) +
                             " svg=" + (m_svg == null ? 0 : m_svg.Length) + " png=" + png.Length +
                             " deferNotify=" + m_pendingClose);
-                        bool close = m_pendingClose || m_requestedSaveOnExit;
-                        m_pendingClose = false; m_requestedSaveOnExit = false;
+                        bool close = m_pendingClose;
+                        m_pendingClose = false;
                         if (close)
                         {
                             // Save & Exit: let the container process OnDataChange/SaveObject and
@@ -249,13 +293,9 @@ namespace DrawioOleServer
                 }
                 else if (ev == "exit")
                 {
-                    bool modified = dict.ContainsKey("modified") && dict["modified"] is bool && (bool)dict["modified"];
-                    if (modified && !m_requestedSaveOnExit)
-                    {
-                        m_requestedSaveOnExit = true;
-                        Send(new { action = "export", format = "svg", spinKey = "saving" });
-                    }
-                    else m_close();
+                    // draw.io's own Exit action already confirms discarding unsaved changes
+                    // in its UI before posting this event.
+                    m_close();
                 }
             }
             catch (Exception ex) { Program.LogWrite("EmbedBridge error: " + ex); }

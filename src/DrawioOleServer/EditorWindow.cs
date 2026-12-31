@@ -177,10 +177,21 @@ namespace DrawioOleServer
             }
         }
 
+        bool m_closePromptPending;
+        bool m_forceClose;
+        System.Threading.Timer m_closeQueryTimer;
+
         EditorWindow(DrawioOleObject owner, IntPtr ownerHwnd) { m_owner = owner; m_ownerHwnd = ownerHwnd; }
+
+        void ForceCloseWindow(IntPtr hWnd)
+        {
+            m_forceClose = true;
+            Native.PostMessage(hWnd, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
 
         void DetachResources()
         {
+            if (m_closeQueryTimer != null) { m_closeQueryTimer.Dispose(); m_closeQueryTimer = null; }
             if (m_controller != null)
             {
                 try { OfflineWebView.Detach(m_controller.CoreWebView2); } catch { }
@@ -390,9 +401,50 @@ namespace DrawioOleServer
                 }
                 return IntPtr.Zero;
             }
+            if (msg == Native.WM_CLOSE)
+            {
+                if (m_forceClose) return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+                if (m_closePromptPending) return IntPtr.Zero;
+                EmbedBridge bridge = m_bridge;
+                if (bridge == null) return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+                m_closePromptPending = true;
+                // Safety net if the WebView2 script never answers.
+                m_closeQueryTimer = new System.Threading.Timer(_ => Program.PostSta(() => {
+                    if (!m_closePromptPending || !Native.IsWindow(hWnd)) return;
+                    m_closePromptPending = false;
+                    m_closeQueryTimer = null;
+                    Program.LogWrite("Modified query timed out, closing editor");
+                    ForceCloseWindow(hWnd);
+                }), null, 5000, System.Threading.Timeout.Infinite);
+                bridge.QueryModified(modified => Program.RunOnSta(() => {
+                    Program.LogWrite("WM_CLOSE modified=" + modified + " hwnd=" + hWnd);
+                    if (!m_closePromptPending || !Native.IsWindow(hWnd)) return;
+                    m_closePromptPending = false;
+                    if (m_closeQueryTimer != null) { m_closeQueryTimer.Dispose(); m_closeQueryTimer = null; }
+                    if (!modified) { ForceCloseWindow(hWnd); return; }
+                    bool zh = EditorLanguage.SystemCultureName.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+                    string text = zh
+                        ? "\u56FE\u5F62\u5DF2\u4FEE\u6539\uFF0C\u662F\u5426\u4FDD\u5B58\u66F4\u6539\uFF1F"
+                        : "The diagram has been modified. Do you want to save your changes?";
+                    int answer = Native.MessageBox(hWnd, text, "Draw.io Diagram",
+                        Native.MB_YESNOCANCEL | Native.MB_ICONQUESTION);
+                    if (answer == Native.IDYES)
+                    {
+                        // Save & Exit emits a deferred close; do not prompt a second time.
+                        m_forceClose = true;
+                        bridge.SaveAndExit();
+                    }
+                    else if (answer == Native.IDNO)
+                    {
+                        ForceCloseWindow(hWnd);
+                    }
+                }));
+                return IntPtr.Zero;
+            }
             if (msg == Native.WM_DESTROY)
             {
                 Program.LogWrite("WM_DESTROY owner=" + m_owner.GetHashCode() + " hwnd=" + hWnd);
+                if (m_closeQueryTimer != null) { m_closeQueryTimer.Dispose(); m_closeQueryTimer = null; }
                 lock (s_byHwnd) s_byHwnd.Remove(hWnd);
                 lock (s_windows)
                 {

@@ -167,6 +167,11 @@ namespace DrawioOleServer
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool SetFocus(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int MessageBox(IntPtr hWnd, string text, string caption, uint type);
+        public const uint MB_YESNOCANCEL = 0x00000003;
+        public const uint MB_ICONQUESTION = 0x00000020;
+        public const int IDYES = 6;
+        public const int IDNO = 7;
         [DllImport("gdi32.dll")] public static extern int GetDeviceCaps(IntPtr hDC, int nIndex);
         [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
