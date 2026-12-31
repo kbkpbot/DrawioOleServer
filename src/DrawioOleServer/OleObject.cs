@@ -165,6 +165,9 @@ namespace DrawioOleServer
                 layoutPending = m_layoutPending;
                 m_layoutPending = false;
             }
+            Program.LogWrite("NotifyChanged: sinks=" + sinks.Length + " site=" + (site != null) +
+                " wmf=" + (wmf == null ? 0 : wmf.Length) + " ext=" + extent.cx + "x" + extent.cy +
+                " layout=" + layoutPending);
             // Persist the object first, then push the refreshed metafile directly to
             // advise sinks. Relying on OnViewChange alone does not refresh the cached
             // picture in PowerPoint/WPS when the editor closes immediately (Save & Exit).
@@ -321,6 +324,7 @@ namespace DrawioOleServer
                 pdwConnection = m_nextAdviseCookie++;
                 m_advises[pdwConnection] = pAdvSink;
             }
+            Program.LogWrite("Advise cookie=" + pdwConnection);
             return Native.S_OK;
         }
         public int Unadvise(uint dwConnection)
@@ -331,6 +335,7 @@ namespace DrawioOleServer
                 if (!m_advises.TryGetValue(dwConnection, out sink)) return Native.E_FAIL;
                 m_advises.Remove(dwConnection);
             }
+            Program.LogWrite("Unadvise cookie=" + dwConnection);
             ReleaseCom(sink);
             return Native.S_OK;
         }
