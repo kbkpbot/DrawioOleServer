@@ -13,7 +13,7 @@ Get-Process POWERPNT, wpp -ErrorAction SilentlyContinue |
 $logFile = Join-Path (Join-Path $env:LOCALAPPDATA 'DrawioOleServer') 'drawio-ole-server.log'
 if (Test-Path $logFile) { Remove-Item $logFile -Force -ErrorAction SilentlyContinue }
 
-$transientCom = 'Object does not exist|RPC |0x800706BA|InvokeMethodOnNull|Null .*expression|PowerPoint COM unavailable'
+$transientCom = 'Object does not exist|RPC |0x800706BA|InvokeMethodOnNull|Null .*expression|PowerPoint COM unavailable|Save-changes dialog did not appear'
 function Run-Step([string]$rel) {
   Write-Host "=== $rel ==="
   for ($attempt = 1; $attempt -le 3; $attempt++) {

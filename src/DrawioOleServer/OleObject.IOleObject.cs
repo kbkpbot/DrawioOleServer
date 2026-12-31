@@ -25,7 +25,12 @@ namespace DrawioOleServer
             return Native.S_OK;
         }
         public int SetMoniker(uint dwWhichMoniker, IntPtr pmk) { return Native.S_OK; }
-        public int GetMoniker(uint dwAssign, uint dwWhichMoniker, out IntPtr ppmk) { ppmk = IntPtr.Zero; return Native.E_NOTIMPL; }
+        public int GetMoniker(uint dwAssign, uint dwWhichMoniker, out IntPtr ppmk)
+        {
+            ppmk = IntPtr.Zero;
+            // OLEGETMONIKER_ONLYIFTHERE (1): S_OK with NULL means no moniker exists.
+            return (dwAssign & 1) != 0 ? Native.S_OK : Native.MK_E_UNAVAILABLE;
+        }
         public int InitFromData(IntPtr pDataObject, int fCreation, uint dwReserved) { return Native.E_NOTIMPL; }
         public int GetClipboardData(uint dwReserved, out IntPtr ppDataObject)
         {
@@ -102,7 +107,8 @@ namespace DrawioOleServer
         }
         public int GetMiscStatus(uint dwAspect, out uint pdwStatus)
         {
-            pdwStatus = Native.OLEMISC_SETCLIENTSITEFIRST | Native.OLEMISC_CANTLINKINSIDE | Native.OLEMISC_RECOMPOSEONRESIZE;
+            // Keep in sync with MiscStatus\1 in scripts/register.ps1 (131089).
+            pdwStatus = Native.OLEMISC_SIMPLEFRAME | Native.OLEMISC_CANTLINKINSIDE | Native.OLEMISC_RECOMPOSEONRESIZE;
             return Native.S_OK;
         }
         public int SetColorScheme(IntPtr pLogpal) { return Native.S_OK; }

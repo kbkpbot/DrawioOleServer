@@ -13,6 +13,7 @@ namespace DrawioOleServer
         public int InitNew(IStorage pStg)
         {
             Program.NoteActivity();
+            EnsurePreview();
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStg, ref clsid);
             lock (m_sync) { OleStorage.SaveTo(pStg, m_data); m_dirty = false; }
@@ -50,6 +51,7 @@ namespace DrawioOleServer
         public int Save(IStorage pStgSave, int fSameAsLoad)
         {
             Program.NoteActivity();
+            EnsurePreview();
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStgSave, ref clsid);
             lock (m_sync) { OleStorage.SaveTo(pStgSave, m_data); m_dirty = false; }

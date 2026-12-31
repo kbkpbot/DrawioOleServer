@@ -101,7 +101,13 @@ namespace DrawioOleServer
                 cookie = m_next++;
                 m_entries[cookie] = new Entry { Fmt = fmt, Advf = advf, Sink = sink };
             }
-            if ((advf & Native.ADVF_PRIMEFIRST) != 0) SendOne(cookie, owner);
+            // Defer PRIMEFIRST delivery off the RPC call stack: Word's IAdviseSink::OnDataChange
+            // can re-enter OLE while DAdvise is still executing and reject nested calls.
+            if ((advf & Native.ADVF_PRIMEFIRST) != 0)
+            {
+                uint c = cookie;
+                Program.PostSta(() => SendOne(c, owner));
+            }
             return Native.S_OK;
         }
 

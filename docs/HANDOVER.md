@@ -141,9 +141,11 @@ Invoke-TestSuite @('all')
 - 2026-12-31 第二轮审核整改（`aff5275` 之后）：WebView2 出网白名单与严格 CSP、WebView2 user-data 目录清理、`build.ps1` 每次同步 `out/webapp`、编辑器创建期锁与同步 `WM_CLOSE`、`Ensure`/`Open` 失败路径清理、`register.ps1` 关联备份刷新、COM 引用与 GDI/HGLOBAL 异常释放、跨进程日志 Mutex、`OleStorage` 损坏 ticks 校验、`XmlToSvg` 属性转义与 viewBox 原点保留、回归测试补齐；全套件 `ALL PASS`，`verify-offline.ps1` 通过，反注册关联刷新与恢复验证通过。
 - 2026-12-31 编辑器关闭保护：`EditorWindow.InstanceWndProc` 拦截 `WM_CLOSE`，通过 `EmbedBridge` 注入的闭包钩子 `__oleQueryModified` **异步**（`ExecuteScriptAsync`，不在 `WM_CLOSE` 中泵消息以免与容器产生跨套间死锁）查询 `editor.modified`；已修改时按系统语言弹「是/否/取消」确认框（`EditorLanguage.ClosePrompt()` 精确覆盖 32 种主要语言，其余回退英文，按钮由 Windows 本地化），「是」调用 `__oleSaveAndExit` 走既有保存回流再延迟关闭，「否」丢弃修改，「取消」保持编辑器打开；未修改时立即关闭。`scripts/test-close-prompt.ps1` 覆盖三种选择并纳入验收；全套件 `ALL PASS`、`ACCEPTANCE PASS`。
 
+- 2026-12-31 Word 兼容性排查：`DrawioOleObject` 构造不再同步初始化 WebView2/预览，改为首次 `GetData` / `IViewObject::Draw` / `IPersistStorage::Save` 时懒加载（`EnsurePreview`），显著缩短 `IClassFactory::CreateInstance` 耗时；`IOleObject::GetMoniker` 按规范返回 `S_OK`+NULL / `MK_E_UNAVAILABLE`；修正 `OLEMISC_SIMPLEFRAME` 常量与 `GetMiscStatus`；`ADVF_PRIMEFIRST` 数据通知改由 STA 异步投递避免 RPC 栈重入。Word 激活限制见第 6 节。
+
 ## 6. 已知限制与待办
 
-1. **Word UI 人工验证**：本机 Word 自动化 `AddOLEObject` 连内置 Excel 对象都挂起，Word 的「插入 → 对象 → 双击 → 保存回流」需人工确认。
+1. **Word 激活/编辑未通过**：含本对象 OLE 二进制与 EMF 缓存的 `.docx` 可在 Word 中正常打开并显示清晰矢量预览（已实测）；但 Word 的 `InlineShapes.AddOLEObject` 与 `OLEFormat.Activate()` 均报「用于创建此对象的程序是 DrawioOle……尚未安装或无响应」。服务端日志显示 `CoRegisterClassObject=0`、`IOleObject.Advise`、`IDataObject.GetData(CF_ENHMETAFILE)`、`DAdvise` 均成功，但 Word 随后循环重试 `IClassFactory::CreateInstance` 约 50 次并超时，始终不调用 `DoVerb`；内置 `Excel.Sheet` 插入在同一环境可成功。推断是 .NET COM 可访问包装（CCW）默认敏捷/自由线程，OLE 调用运行在 MTA RPC 线程而非 STA，未满足 Word 对 OLE 本地服务器 STA 套间亲和的激活握手要求。彻底修复需让 COM 对象严格 STA 亲和（自定义 `IMarshal` 或原生 STA 代理，并在跨套间回调时保持消息泵），属于较大架构改造；当前 PowerPoint/WPS 全流程可用。
 2. **WMF 回退保真**：`CF_METAFILEPICT` 由 EMF GDI 记录重放生成，EMF+ 专有记录不进入 WMF；复杂渐变/阴影在旧版 WMF 消费者中可能简化。真矢量 EMF (`CF_ENHMETAFILE`) 不受影响。
 3. **32 位 Office**：目前仅 x64；如需支持需增编 x86 并按 Office 位数安装。
 4. **安装包与签名**：目前是脚本部署，无 MSI/签名；如需企业分发需补。

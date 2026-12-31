@@ -30,13 +30,39 @@ public class ClosePromptUI {
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $root 'scripts\_test-run.ps1')
 
-function Wait-Dialog {
-  for ($i=0; $i -lt 40; $i++) {
+function Wait-Dialog([int]$steps = 30) {
+  for ($i=0; $i -lt $steps; $i++) {
     $d = [ClosePromptUI]::FindByTitle('Draw.io Diagram')
     if ($d -ne [IntPtr]::Zero) { return $d }
     Start-Sleep -Milliseconds 200
   }
-  throw 'Save-changes dialog did not appear after clicking X on a modified diagram'
+  return [IntPtr]::Zero
+}
+
+function Edit-And-ClickX([IntPtr]$h) {
+  [ClosePromptUI]::SwitchToThisWindow($h, $true)
+  [ClosePromptUI]::SetForegroundWindow($h) | Out-Null
+  Start-Sleep -Seconds 1
+  $r = New-Object ClosePromptUI+RECT
+  [ClosePromptUI]::GetWindowRect($h, [ref]$r) | Out-Null
+  [ClosePromptUI]::Click([int](($r.Left+$r.Right)/2)+150, [int](($r.Top+$r.Bottom)/2)-50)
+  Start-Sleep -Milliseconds 400
+  [System.Windows.Forms.SendKeys]::SendWait('^a')
+  Start-Sleep -Milliseconds 400
+  [System.Windows.Forms.SendKeys]::SendWait('{DEL}')
+  Start-Sleep -Milliseconds 1200
+  [ClosePromptUI]::Click($r.Right - 18, $r.Top + 16)
+  return $r
+}
+
+function Require-Dialog([IntPtr]$h) {
+  $d = Wait-Dialog 20
+  if ($d -ne [IntPtr]::Zero) { return $d }
+  # Foreground focus can be lost after consecutive Office launches; retry the edit once.
+  [void](Edit-And-ClickX $h)
+  $d = Wait-Dialog 30
+  if ($d -eq [IntPtr]::Zero) { throw 'Save-changes dialog did not appear after clicking X on a modified diagram' }
+  return $d
 }
 
 function Answer-Dialog([IntPtr]$d, [string]$keys) {
@@ -60,19 +86,9 @@ try {
   for ($i=0; $i -lt 60 -and (Find-OleEditorWindow) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   $h = Find-OleEditorWindow
   if ($h -eq [IntPtr]::Zero) { throw 'Editor window not found' }
-  [ClosePromptUI]::SwitchToThisWindow($h, $true)
-  [ClosePromptUI]::SetForegroundWindow($h) | Out-Null
-  Start-Sleep -Seconds 5
-  $r = New-Object ClosePromptUI+RECT
-  [ClosePromptUI]::GetWindowRect($h, [ref]$r) | Out-Null
-  [ClosePromptUI]::Click([int](($r.Left+$r.Right)/2)+150, [int](($r.Top+$r.Bottom)/2)-50)
-  Start-Sleep -Milliseconds 400
-  [System.Windows.Forms.SendKeys]::SendWait('^a')
-  Start-Sleep -Milliseconds 400
-  [System.Windows.Forms.SendKeys]::SendWait('{DEL}')
-  Start-Sleep -Milliseconds 1200
-  [ClosePromptUI]::Click($r.Right - 18, $r.Top + 16)
-  Answer-Dialog (Wait-Dialog) '{ENTER}'
+  Start-Sleep -Seconds 4
+  $r = Edit-And-ClickX $h
+  Answer-Dialog (Require-Dialog $h) '{ENTER}'
   for ($i=0; $i -lt 40 -and [ClosePromptUI]::FindByTitle('Draw.io Diagram') -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   for ($i=0; $i -lt 40 -and (Find-OleEditorWindow) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   if ((Find-OleEditorWindow) -ne [IntPtr]::Zero) { throw 'Editor did not close after Yes' }
@@ -98,19 +114,9 @@ try {
   for ($i=0; $i -lt 60 -and (Find-OleEditorWindow) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   $h = Find-OleEditorWindow
   if ($h -eq [IntPtr]::Zero) { throw 'Editor window not found' }
-  [ClosePromptUI]::SwitchToThisWindow($h, $true)
-  [ClosePromptUI]::SetForegroundWindow($h) | Out-Null
-  Start-Sleep -Seconds 5
-  $r = New-Object ClosePromptUI+RECT
-  [ClosePromptUI]::GetWindowRect($h, [ref]$r) | Out-Null
-  [ClosePromptUI]::Click([int](($r.Left+$r.Right)/2)+150, [int](($r.Top+$r.Bottom)/2)-50)
-  Start-Sleep -Milliseconds 400
-  [System.Windows.Forms.SendKeys]::SendWait('^a')
-  Start-Sleep -Milliseconds 400
-  [System.Windows.Forms.SendKeys]::SendWait('{DEL}')
-  Start-Sleep -Milliseconds 1200
-  [ClosePromptUI]::Click($r.Right - 18, $r.Top + 16)
-  Answer-Dialog (Wait-Dialog) '%n'
+  Start-Sleep -Seconds 4
+  $r = Edit-And-ClickX $h
+  Answer-Dialog (Require-Dialog $h) '%n'
   for ($i=0; $i -lt 40 -and (Find-OleEditorWindow) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   if ((Find-OleEditorWindow) -ne [IntPtr]::Zero) { throw 'Editor did not close after No' }
   $pres.SaveAs($after, 24)
@@ -131,24 +137,14 @@ try {
   for ($i=0; $i -lt 60 -and (Find-OleEditorWindow) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   $h = Find-OleEditorWindow
   if ($h -eq [IntPtr]::Zero) { throw 'Editor window not found' }
-  [ClosePromptUI]::SwitchToThisWindow($h, $true)
-  [ClosePromptUI]::SetForegroundWindow($h) | Out-Null
-  Start-Sleep -Seconds 5
-  $r = New-Object ClosePromptUI+RECT
-  [ClosePromptUI]::GetWindowRect($h, [ref]$r) | Out-Null
-  [ClosePromptUI]::Click([int](($r.Left+$r.Right)/2)+150, [int](($r.Top+$r.Bottom)/2)-50)
-  Start-Sleep -Milliseconds 400
-  [System.Windows.Forms.SendKeys]::SendWait('^a')
-  Start-Sleep -Milliseconds 400
-  [System.Windows.Forms.SendKeys]::SendWait('{DEL}')
-  Start-Sleep -Milliseconds 1200
-  [ClosePromptUI]::Click($r.Right - 18, $r.Top + 16)
-  Answer-Dialog (Wait-Dialog) '{ESC}'
+  Start-Sleep -Seconds 4
+  $r = Edit-And-ClickX $h
+  Answer-Dialog (Require-Dialog $h) '{ESC}'
   Start-Sleep -Seconds 1
   if ((Find-OleEditorWindow) -eq [IntPtr]::Zero) { throw 'Cancel closed the editor' }
   [ClosePromptUI]::SetForegroundWindow($h) | Out-Null
   [ClosePromptUI]::Click($r.Right - 18, $r.Top + 16)
-  Answer-Dialog (Wait-Dialog) '%n'
+  Answer-Dialog (Require-Dialog $h) '%n'
   for ($i=0; $i -lt 40 -and (Find-OleEditorWindow) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   if ((Find-OleEditorWindow) -ne [IntPtr]::Zero) { throw 'Editor did not close after second X + No' }
   try { $pres.Close() } catch { }

@@ -11,6 +11,7 @@ namespace DrawioOleServer
         public int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, uint dwContinue)
         {
             Program.NoteActivity();
+            EnsurePreview();
             if (dwDrawAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
             if (lprcBounds == IntPtr.Zero || hdcDraw == IntPtr.Zero) return Native.S_OK;
             byte[] emf;

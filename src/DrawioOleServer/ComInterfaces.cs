@@ -11,6 +11,7 @@ namespace DrawioOleServer
         public const int S_OK = 0;
         public const int S_FALSE = 1;
         public const int E_NOTIMPL = unchecked((int)0x80004001);
+        public const int MK_E_UNAVAILABLE = unchecked((int)0x800401E3);
         public const int E_FAIL = unchecked((int)0x80004005);
         public const int E_NOINTERFACE = unchecked((int)0x80004002);
         public const int E_INVALIDARG = unchecked((int)0x80070057);
@@ -28,7 +29,8 @@ namespace DrawioOleServer
         public const int OLEIVERB_INPLACEACTIVATE = -5;
         public const uint OLEMISC_RECOMPOSEONRESIZE = 0x1;
         public const uint OLEMISC_CANTLINKINSIDE = 0x10;
-        public const uint OLEMISC_SETCLIENTSITEFIRST = 0x20000;
+        public const uint OLEMISC_SIMPLEFRAME = 0x20000;
+        public const uint OLEMISC_SETCLIENTSITEFIRST = 0x40000;
         public const uint DVASPECT_CONTENT = 1;
         public const uint TYMED_HGLOBAL = 1;
         public const uint TYMED_MFPICT = 32;

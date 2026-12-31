@@ -11,6 +11,7 @@ namespace DrawioOleServer
         public int GetData(ref Native.FORMATETC f, out Native.STGMEDIUM m)
         {
             Program.NoteActivity();
+            EnsurePreview();
             m = new Native.STGMEDIUM();
             Program.LogWrite("IDataObject.GetData cf=" + f.cfFormat + " tymed=" + f.tymed);
             if (f.dwAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
@@ -140,7 +141,7 @@ namespace DrawioOleServer
                 ? (IAdviseSink)Marshal.GetObjectForIUnknown(pAdvSink) : null;
             int hr = m_dataAdviseHolder.Advise((IDataObject)this, ref f, advf, sink, out conn);
             if (hr < 0) ReleaseCom(sink);
-            Program.LogWrite("IDataObject.DAdvise cf=" + f.cfFormat + " hr=0x" + hr.ToString("X8") + " conn=" + conn);
+            Program.LogWrite("IDataObject.DAdvise cf=" + f.cfFormat + " advf=" + advf + " hr=0x" + hr.ToString("X8") + " conn=" + conn);
             return hr;
         }
         public int DUnadvise(uint conn)

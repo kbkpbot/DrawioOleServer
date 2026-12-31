@@ -36,6 +36,7 @@ namespace DrawioOleServer
         string m_lastPreviewXml;
         bool m_notifyPending;
         bool m_layoutPending;
+        bool m_previewReady;
 
         public DrawioOleObject()
         {
@@ -47,8 +48,24 @@ namespace DrawioOleServer
                 ExtentHimetric = m_extent,
                 ModifiedUtc = DateTime.UtcNow
             };
-            RebuildPreview(PreviewRenderer.RenderSvg(m_data.Xml, 15000), null);
+            // Never initialize WebView2 inside IClassFactory::CreateInstance: Word imposes a
+            // tight activation timeout and retries CoCreateInstance if the factory is slow.
             m_lastPreviewXml = m_data.Xml;
+        }
+
+        // Lazily produce the draw.io-exported vector preview on first data/draw/save request.
+        void EnsurePreview()
+        {
+            lock (m_sync) if (m_previewReady) return;
+            string xml;
+            lock (m_sync) xml = m_data.Xml ?? OleStorage.DefaultDiagramXml;
+            string svg = PreviewRenderer.RenderSvg(xml, 15000);
+            lock (m_sync)
+            {
+                if (m_previewReady) return;
+                if (!string.IsNullOrWhiteSpace(svg)) RebuildPreview(svg, null);
+                m_previewReady = true;
+            }
         }
 
         public string DiagramXml { get { lock (m_sync) return m_data.Xml; } }
@@ -140,6 +157,7 @@ namespace DrawioOleServer
             m_data.PreviewEmf = r.Emf;
             m_emf = r.Emf;
             m_wmf = r.Wmf;
+            m_previewReady = true;
         }
 
         static bool IsValidEmf(byte[] data)
