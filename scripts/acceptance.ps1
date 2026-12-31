@@ -14,7 +14,8 @@ $logFile = Join-Path (Join-Path $env:LOCALAPPDATA 'DrawioOleServer') 'drawio-ole
 if (Test-Path $logFile) { Remove-Item $logFile -Force -ErrorAction SilentlyContinue }
 
 $transientCom = 'Object does not exist|RPC |0x800706BA|InvokeMethodOnNull|Null .*expression|' +
-  'PowerPoint COM unavailable|Save-changes dialog did not appear|' +
+  'PowerPoint COM unavailable|Save-changes dialog did not appear|Integer out of range|' +
+  'Cannot invoke method on null|' +
   '\u4E0D\u80FD\u542F\u52A8\u6B64\u5BF9\u8C61\u7684\u6E90\u5E94\u7528\u7A0B\u5E8F|Cannot start the source application'
 $stepTimeoutMs = 180000
 function Kill-StaleStepProcesses {

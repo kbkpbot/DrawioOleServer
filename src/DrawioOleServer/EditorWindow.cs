@@ -298,11 +298,19 @@ namespace DrawioOleServer
                 ? m_ownerHwnd : IntPtr.Zero;
             uint style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME |
                          WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+            // Process is DPI-aware, so WorkingArea is in physical pixels. Size the editor to a
+            // comfortable fraction of the display rather than a fixed 1100x720 (which becomes
+            // tiny at 200% scaling).
+            System.Drawing.Rectangle work = System.Windows.Forms.SystemInformation.WorkingArea;
+            int w = Math.Max(900, Math.Min((int)(work.Width * 0.72), work.Width - 80));
+            int h = Math.Max(600, Math.Min((int)(work.Height * 0.78), work.Height - 80));
+            int x = work.Left + (work.Width - w) / 2;
+            int y = work.Top + (work.Height - h) / 2;
             m_hwnd = Native.CreateWindowEx(0, CLASS_NAME, "Draw.io Diagram - OLE Editor",
-                style, 60, 60, 1100, 720, owner, IntPtr.Zero, Native.GetModuleHandle(null), IntPtr.Zero);
+                style, x, y, w, h, owner, IntPtr.Zero, Native.GetModuleHandle(null), IntPtr.Zero);
             if (m_hwnd == IntPtr.Zero && owner != IntPtr.Zero)
                 m_hwnd = Native.CreateWindowEx(0, CLASS_NAME, "Draw.io Diagram - OLE Editor",
-                    style, 60, 60, 1100, 720, IntPtr.Zero, IntPtr.Zero, Native.GetModuleHandle(null), IntPtr.Zero);
+                    style, x, y, w, h, IntPtr.Zero, IntPtr.Zero, Native.GetModuleHandle(null), IntPtr.Zero);
             if (m_hwnd == IntPtr.Zero) throw new InvalidOperationException("CreateWindowEx failed");
             lock (s_byHwnd) s_byHwnd[m_hwnd] = this;
             if (s_icon != null)
@@ -312,7 +320,10 @@ namespace DrawioOleServer
             }
             Native.ShowWindow(m_hwnd, Native.SW_SHOW);
             DrainPendingControllers();
-            InitWebView2(1100, 720);
+            Native.RECT client;
+            if (Native.GetClientRect(m_hwnd, out client))
+                InitWebView2(Math.Max(1, client.right - client.left), Math.Max(1, client.bottom - client.top));
+            else InitWebView2(w, h);
             BringToFront(m_hwnd);
         }
 

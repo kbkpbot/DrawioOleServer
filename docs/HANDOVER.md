@@ -141,6 +141,7 @@ Invoke-TestSuite @('all')
 - 2026-12-31 第二轮审核整改（`aff5275` 之后）：WebView2 出网白名单与严格 CSP、WebView2 user-data 目录清理、`build.ps1` 每次同步 `out/webapp`、编辑器创建期锁与同步 `WM_CLOSE`、`Ensure`/`Open` 失败路径清理、`register.ps1` 关联备份刷新、COM 引用与 GDI/HGLOBAL 异常释放、跨进程日志 Mutex、`OleStorage` 损坏 ticks 校验、`XmlToSvg` 属性转义与 viewBox 原点保留、回归测试补齐；全套件 `ALL PASS`，`verify-offline.ps1` 通过，反注册关联刷新与恢复验证通过。
 - 2026-12-31 编辑器关闭保护：`EditorWindow.InstanceWndProc` 拦截 `WM_CLOSE`，通过 `EmbedBridge` 注入的闭包钩子 `__oleQueryModified` **异步**（`ExecuteScriptAsync`，不在 `WM_CLOSE` 中泵消息以免与容器产生跨套间死锁）查询 `editor.modified`；已修改时按系统语言弹「是/否/取消」确认框（`EditorLanguage.ClosePrompt()` 精确覆盖 32 种主要语言，其余回退英文，按钮由 Windows 本地化），「是」调用 `__oleSaveAndExit` 走既有保存回流再延迟关闭，「否」丢弃修改，「取消」保持编辑器打开；未修改时立即关闭。`scripts/test-close-prompt.ps1` 覆盖三种选择并纳入验收；全套件 `ALL PASS`、`ACCEPTANCE PASS`。
 
+- 2027-01-01 编辑器窗口自适应屏幕：`EditorWindow.Create` 按 `SystemInformation.WorkingArea`（进程已 DPI 感知，返回物理像素）居中取 72%×78% 工作区大小并用 `GetClientRect` 设置 WebView2 边界，避免固定 1100×720 在 200% 缩放下过小；`test-close-prompt.ps1` 拆分为三个独立子进程用例消除 COM 实例复用抖动，MessageBox 改为枚举子 Button 直接点击。
 - 2026-12-31 Word 兼容性排查：`DrawioOleObject` 构造不再同步初始化 WebView2/预览，改为首次 `GetData` / `IViewObject::Draw` / `IPersistStorage::Save` 时懒加载（`EnsurePreview`），显著缩短 `IClassFactory::CreateInstance` 耗时；`IOleObject::GetMoniker` 按规范返回 `S_OK`+NULL / `MK_E_UNAVAILABLE`；修正 `OLEMISC_SIMPLEFRAME` 常量与 `GetMiscStatus`；`ADVF_PRIMEFIRST` 数据通知改由 STA 异步投递避免 RPC 栈重入。Word 激活限制见第 6 节。
 
 ## 6. 已知限制与待办
