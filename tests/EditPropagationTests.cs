@@ -168,7 +168,8 @@ static class EditPropagationTests
         RunTests.Assert(exitedXml.Contains("circle-cell") && exitedXml.Contains("ellipse;"),
             "Circle propagated to OLE XML on Save & Exit");
         RunTests.Assert(site.SaveCalls > saveBefore, "SaveObject called on Save & Exit");
-        RunTests.Assert(sink.DataChanges > dataBefore, "Refreshed metafile pushed on Save & Exit");
+        RunTests.Assert(sink.DataChanges == dataBefore + 1,
+            "Exactly one refreshed metafile push on Save & Exit (got " + (sink.DataChanges - dataBefore) + ")");
         RunTests.Assert(sink.ViewChanges > viewBefore, "OnViewChange called on Save & Exit");
         Console.WriteLine("  OK add circle + Save & Exit propagates refreshed metafile and closes");
 

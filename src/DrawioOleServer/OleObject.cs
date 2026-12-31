@@ -28,6 +28,7 @@ namespace DrawioOleServer
         Native.SIZE m_extent = EditorCanvas.DefaultExtent;
         Native.SIZE m_contentExtent = EditorCanvas.DefaultExtent;
         bool m_extentFromContainer;
+        string m_lastPreviewXml;
 
         public DrawioOleObject()
         {
@@ -40,6 +41,7 @@ namespace DrawioOleServer
                 ModifiedUtc = DateTime.UtcNow
             };
             RebuildPreview(PreviewRenderer.RenderSvg(m_data.Xml, 15000), null);
+            m_lastPreviewXml = m_data.Xml;
         }
 
         public string DiagramXml { get { lock (m_sync) return m_data.Xml; } }
@@ -69,15 +71,29 @@ namespace DrawioOleServer
         public void ForceRefreshPreview()
         {
             string xml;
-            lock (m_sync) xml = m_data.Xml ?? OleStorage.DefaultDiagramXml;
+            bool alreadyNotified;
+            lock (m_sync)
+            {
+                xml = m_data.Xml ?? OleStorage.DefaultDiagramXml;
+                alreadyNotified = xml == m_lastPreviewXml;
+            }
             string svg = PreviewRenderer.RenderSvg(xml, 15000);
             if (string.IsNullOrWhiteSpace(svg))
             {
                 Program.LogWrite("ForceRefreshPreview: draw.io SVG export failed, keeping existing preview");
                 return;
             }
-            ApplyEditorResult(xml, svg, null);
-            Program.LogWrite("ForceRefreshPreview: regenerated vector preview from draw.io (" + svg.Length + " chars)");
+            lock (m_sync)
+            {
+                RebuildPreview(svg, null);
+                m_lastPreviewXml = xml;
+            }
+            // Avoid a second OnViewChange/OnDataChange burst on Save & Exit: containers such as
+            // PowerPoint coalesce view notifications with a multi-second timer, so a duplicate
+            // notification would delay the visible preview refresh.
+            if (!alreadyNotified) NotifyChanged();
+            Program.LogWrite("ForceRefreshPreview: regenerated vector preview from draw.io (" +
+                svg.Length + " chars, notify=" + (!alreadyNotified) + ")");
         }
 
         internal void UpdateFromDrawioXml(string xml)
@@ -125,6 +141,7 @@ namespace DrawioOleServer
                 m_data.ExtentHimetric = m_extent;
                 m_data.ModifiedUtc = DateTime.UtcNow;
                 m_dirty = true;
+                m_lastPreviewXml = m_data.Xml;
             }
             NotifyChanged();
         }

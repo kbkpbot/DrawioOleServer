@@ -237,7 +237,7 @@ namespace DrawioOleServer
                             m_closeTimer = new System.Threading.Timer(_ => {
                                 try { if (m_close != null) m_close(); }
                                 catch (Exception ex) { Program.LogWrite("Deferred close failed: " + ex.Message); }
-                            }, null, 500, System.Threading.Timeout.Infinite);
+                            }, null, 100, System.Threading.Timeout.Infinite);
                         }
                     }
                 }
