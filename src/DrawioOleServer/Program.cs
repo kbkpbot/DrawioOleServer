@@ -206,7 +206,7 @@ namespace DrawioOleServer
             hr = Native.CoRegisterClassObject(ref CLSID, new DrawioClassFactory(),
                 Native.CLSCTX_LOCAL_SERVER, Native.REGCLS_MULTIPLEUSE, out reg);
             Log.Write("CoRegisterClassObject=0x" + hr.ToString("X8"));
-            if (hr < 0) return hr;
+            if (hr < 0) { Native.OleUninitialize(); return hr; }
             Native.MSG msg;
             while ((hr = Native.GetMessage(out msg, IntPtr.Zero, 0, 0)) > 0)
             {
@@ -278,7 +278,10 @@ namespace DrawioOleServer
                 lock (s_lock)
                 {
                     if (s_fileMutex == null) s_fileMutex = new Mutex(false, @"Local\DrawioOleServerLog");
-                    if (!s_fileMutex.WaitOne(1000)) return;
+                    bool acquired = false;
+                    try { acquired = s_fileMutex.WaitOne(1000); }
+                    catch (AbandonedMutexException) { acquired = true; }
+                    if (!acquired) return;
                     try
                     {
                         string dir = System.IO.Path.GetDirectoryName(Path);

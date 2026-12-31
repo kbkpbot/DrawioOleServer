@@ -10,7 +10,6 @@ namespace DrawioOleServer
     // so we keep the exact notification protocol without the apartment boundary.
     sealed class OleAdviseHolder
     {
-        const uint ADVF_ONLYONCE = 4;
         readonly Dictionary<uint, Entry> m_entries = new Dictionary<uint, Entry>();
         uint m_next = 1;
 
@@ -33,7 +32,7 @@ namespace DrawioOleServer
             Entry entry;
             lock (m_entries)
             {
-                if (!m_entries.TryGetValue(cookie, out entry)) return unchecked((int)0x80040004) /*OLE_E_NOCONNECTION*/;
+                if (!m_entries.TryGetValue(cookie, out entry)) return Native.OLE_E_NOCONNECTION;
                 m_entries.Remove(cookie);
             }
             Release(entry);
@@ -81,9 +80,6 @@ namespace DrawioOleServer
 
     sealed class DataAdviseHolder
     {
-        const uint ADVF_NODATA = 1;
-        const uint ADVF_PRIMEFIRST = 2;
-        const uint ADVF_ONLYONCE = 4;
         readonly Dictionary<uint, Entry> m_entries = new Dictionary<uint, Entry>();
         uint m_next = 1;
 
@@ -98,14 +94,14 @@ namespace DrawioOleServer
             IAdviseSink sink, out uint cookie)
         {
             cookie = 0;
-            if (sink == null || (advf & ADVF_NODATA) != 0 || fmt.lindex != -1)
+            if (sink == null || fmt.lindex != -1)
                 return Native.E_INVALIDARG;
             lock (m_entries)
             {
                 cookie = m_next++;
                 m_entries[cookie] = new Entry { Fmt = fmt, Advf = advf, Sink = sink };
             }
-            if ((advf & ADVF_PRIMEFIRST) != 0) SendOne(cookie, owner);
+            if ((advf & Native.ADVF_PRIMEFIRST) != 0) SendOne(cookie, owner);
             return Native.S_OK;
         }
 
@@ -114,7 +110,7 @@ namespace DrawioOleServer
             Entry entry;
             lock (m_entries)
             {
-                if (!m_entries.TryGetValue(cookie, out entry)) return unchecked((int)0x80040004) /*OLE_E_NOCONNECTION*/;
+                if (!m_entries.TryGetValue(cookie, out entry)) return Native.OLE_E_NOCONNECTION;
                 m_entries.Remove(cookie);
             }
             Release(entry);
@@ -140,20 +136,23 @@ namespace DrawioOleServer
             lock (m_entries)
             {
                 if (!m_entries.TryGetValue(cookie, out entry)) return;
-                if ((entry.Advf & ADVF_ONLYONCE) != 0) m_entries.Remove(cookie);
+                if ((entry.Advf & Native.ADVF_ONLYONCE) != 0) m_entries.Remove(cookie);
             }
             try
             {
                 Native.FORMATETC fmt = entry.Fmt;
-                Native.STGMEDIUM med;
-                if (owner.GetData(ref fmt, out med) == Native.S_OK)
+                Native.STGMEDIUM med = new Native.STGMEDIUM();
+                bool deliver = (entry.Advf & Native.ADVF_NODATA) != 0;
+                if (!deliver && owner.GetData(ref fmt, out med) == Native.S_OK)
+                    deliver = true;
+                if (deliver)
                 {
                     try { entry.Sink.OnDataChange(ref fmt, ref med); }
                     catch { Native.ReleaseStgMedium(ref med); }
                 }
             }
             catch (Exception ex) { Program.LogWrite("DataAdviseHolder notify failed: " + ex.Message); }
-            if ((entry.Advf & ADVF_ONLYONCE) != 0) Release(entry);
+            if ((entry.Advf & Native.ADVF_ONLYONCE) != 0) Release(entry);
         }
 
         public void Clear()

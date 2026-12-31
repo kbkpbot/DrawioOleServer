@@ -238,7 +238,7 @@ namespace DrawioOleServer
                 bool closed = false;
                 try
                 {
-                    Native.SetMapMode(hdcMeta, 8 /*MM_ANISOTROPIC*/);
+                    Native.SetMapMode(hdcMeta, Native.MM_ANISOTROPIC);
                     Native.SetWindowExtEx(hdcMeta, w, h, IntPtr.Zero);
                     Native.SetViewportExtEx(hdcMeta, w, h, IntPtr.Zero);
                     var rc = new Native.RECT { left = 0, top = 0, right = w, bottom = h };
@@ -249,12 +249,14 @@ namespace DrawioOleServer
                     bool ok = EnumEnhMetaFile(IntPtr.Zero, hemf, proc, hdcMeta, ref rc);
                     IntPtr hmf = Native.CloseMetaFile(hdcMeta);
                     closed = true;
-                    if (hmf == IntPtr.Zero) return new byte[0];
+                    if (hmf == IntPtr.Zero) throw new InvalidOperationException("CloseMetaFile failed");
                     try
                     {
                         uint size = GetMetaFileBitsEx(hmf, 0, null);
+                        if (!ok || size <= 18)
+                            throw new InvalidOperationException("EMF->WMF replay failed (enum=" + ok + ", size=" + size + ")");
                         byte[] result = new byte[size];
-                        if (size > 0) GetMetaFileBitsEx(hmf, size, result);
+                        GetMetaFileBitsEx(hmf, size, result);
                         Program.LogWrite("EmfToWmf enum=" + ok + " wmf=" + size);
                         return result;
                     }

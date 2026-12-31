@@ -103,6 +103,20 @@ static class ComContract
         RunTests.Assert(c1 != c2, "Advise returns distinct cookies");
         RunTests.Assert(local.Unadvise(c1) == Native.S_OK, "Unadvise valid cookie");
         RunTests.Assert(local.Unadvise(c1) != Native.S_OK, "Unadvise unknown cookie fails");
+        IntPtr enumAdvise;
+        RunTests.Assert(local.EnumAdvise(out enumAdvise) == Native.OLE_E_ADVISENOTSUPPORTED,
+            "EnumAdvise reports unsupported");
+        RunTests.Assert(((IDataObject)local).EnumDAdvise(out enumAdvise) == Native.OLE_E_ADVISENOTSUPPORTED,
+            "EnumDAdvise reports unsupported");
+        Native.FORMATETC nodata = new Native.FORMATETC {
+            cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT,
+            lindex = -1, tymed = Native.TYMED_MFPICT
+        };
+        uint nodataCookie;
+        RunTests.Assert(((IDataObject)local).DAdvise(ref nodata, Native.ADVF_NODATA, IntPtr.Zero, out nodataCookie) == Native.E_INVALIDARG,
+            "DAdvise rejects null sink");
+        RunTests.Assert(local.SetAdvise(Native.DVASPECT_CONTENT, Native.ADVF_NODATA, IntPtr.Zero) == Native.E_INVALIDARG,
+            "SetAdvise rejects ADVF_NODATA");
         RunTests.Assert(local.Draw(2 /*DVASPECT_THUMBNAIL*/, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
             IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.DV_E_ASPECT, "Draw rejects invalid aspect");
         var enFmt = new EnumFormatEtcImpl();

@@ -69,6 +69,7 @@ namespace DrawioOleServer
         static Program.WndProcDelegate s_wndProc;
         static bool s_classRegistered;
         static System.Drawing.Icon s_icon;
+        static readonly object s_envLock = new object();
         static CoreWebView2Environment s_env;
 
         readonly DrawioOleObject m_owner;
@@ -144,24 +145,27 @@ namespace DrawioOleServer
         {
             get
             {
-                if (s_env == null)
+                lock (s_envLock)
                 {
-                    // Unique per process: COM may start a new server while the previous one is
-                    // still shutting down; WebView2 forbids sharing one user-data folder.
-                    string userData = Path.Combine(Path.GetTempPath(),
-                        "drawio-ole-server-wv2-" + System.Diagnostics.Process.GetCurrentProcess().Id);
-                    Directory.CreateDirectory(userData);
-                    var options = new CoreWebView2EnvironmentOptions();
-                    options.Language = EditorLanguage.SystemCultureName;
-                    // Optional diagnostics hook for offline verification (off by default).
-                    string netlog = Environment.GetEnvironmentVariable("DRAWIO_OLE_DIAG") == "1"
-                        ? Environment.GetEnvironmentVariable("DRAWIO_OLE_NETLOG") : null;
-                    if (!string.IsNullOrEmpty(netlog))
-                        options.AdditionalBrowserArguments =
-                            "--log-net-log=\"" + netlog + "\" --net-log-capture-mode=Default";
-                    s_env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, options));
+                    if (s_env == null)
+                    {
+                        // Unique per process: COM may start a new server while the previous one is
+                        // still shutting down; WebView2 forbids sharing one user-data folder.
+                        string userData = Path.Combine(Path.GetTempPath(),
+                            "drawio-ole-server-wv2-" + System.Diagnostics.Process.GetCurrentProcess().Id);
+                        Directory.CreateDirectory(userData);
+                        var options = new CoreWebView2EnvironmentOptions();
+                        options.Language = EditorLanguage.SystemCultureName;
+                        // Optional diagnostics hook for offline verification (off by default).
+                        string netlog = Environment.GetEnvironmentVariable("DRAWIO_OLE_DIAG") == "1"
+                            ? Environment.GetEnvironmentVariable("DRAWIO_OLE_NETLOG") : null;
+                        if (!string.IsNullOrEmpty(netlog))
+                            options.AdditionalBrowserArguments =
+                                "--log-net-log=\"" + netlog + "\" --net-log-capture-mode=Default";
+                        s_env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, options));
+                    }
+                    return s_env;
                 }
-                return s_env;
             }
         }
 
@@ -176,7 +180,10 @@ namespace DrawioOleServer
             if (m_bridge != null) { m_bridge.Dispose(); m_bridge = null; }
             if (m_closeHandler != null)
             {
-                try { m_controller.CoreWebView2.WindowCloseRequested -= m_closeHandler; } catch { }
+                if (m_controller != null)
+                {
+                    try { m_controller.CoreWebView2.WindowCloseRequested -= m_closeHandler; } catch { }
+                }
                 m_closeHandler = null;
             }
         }
@@ -195,7 +202,7 @@ namespace DrawioOleServer
                     lock (s_windows) s_windows.TryGetValue(owner, out existing);
                     if (existing != null && Native.IsWindow(existing.m_hwnd))
                     {
-                        Native.ShowWindow(existing.m_hwnd, 9);
+                        Native.ShowWindow(existing.m_hwnd, Native.SW_SHOW);
                         BringToFront(existing.m_hwnd);
                         opened = true;
                         return;
@@ -244,7 +251,7 @@ namespace DrawioOleServer
                 {
                     // Synchronous WM_CLOSE on the STA thread: the window is gone before
                     // returning, so an immediate reopen cannot hit the closing-window race.
-                    Native.SendMessage(w.m_hwnd, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
+                    Native.SendMessage(w.m_hwnd, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
                 }
                 else
                 {
@@ -268,7 +275,7 @@ namespace DrawioOleServer
             if (!s_classRegistered) RegisterClass();
             IntPtr owner = (m_ownerHwnd != IntPtr.Zero && Native.IsWindow(m_ownerHwnd) &&
                 Native.IsWindowVisible(m_ownerHwnd) &&
-                Native.GetAncestor(m_ownerHwnd, 2 /*GA_ROOT*/) == m_ownerHwnd)
+                Native.GetAncestor(m_ownerHwnd, Native.GA_ROOT) == m_ownerHwnd)
                 ? m_ownerHwnd : IntPtr.Zero;
             uint style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME |
                          WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
@@ -281,10 +288,10 @@ namespace DrawioOleServer
             lock (s_byHwnd) s_byHwnd[m_hwnd] = this;
             if (s_icon != null)
             {
-                Native.SendMessage(m_hwnd, 0x0080 /*WM_SETICON*/, new IntPtr(1 /*ICON_BIG*/), s_icon.Handle);
-                Native.SendMessage(m_hwnd, 0x0080 /*WM_SETICON*/, new IntPtr(0 /*ICON_SMALL*/), s_icon.Handle);
+                Native.SendMessage(m_hwnd, Native.WM_SETICON, new IntPtr(Native.ICON_BIG), s_icon.Handle);
+                Native.SendMessage(m_hwnd, Native.WM_SETICON, new IntPtr(Native.ICON_SMALL), s_icon.Handle);
             }
-            Native.ShowWindow(m_hwnd, 9);
+            Native.ShowWindow(m_hwnd, Native.SW_SHOW);
             DrainPendingControllers();
             InitWebView2(1100, 720);
             BringToFront(m_hwnd);
@@ -359,14 +366,14 @@ namespace DrawioOleServer
 
         IntPtr InstanceWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
         {
-            if (msg == 0x000F /*WM_PAINT*/)
+            if (msg == Native.WM_PAINT)
             {
                 Native.PAINTSTRUCT ps;
                 Native.BeginPaint(hWnd, out ps);
                 Native.EndPaint(hWnd, ref ps);
                 return IntPtr.Zero;
             }
-            if (msg == 0x0005 /*WM_SIZE*/)
+            if (msg == Native.WM_SIZE)
             {
                 if (m_controller != null)
                 {
@@ -375,7 +382,7 @@ namespace DrawioOleServer
                 }
                 return IntPtr.Zero;
             }
-            if (msg == 0x0002 /*WM_DESTROY*/)
+            if (msg == Native.WM_DESTROY)
             {
                 Program.LogWrite("WM_DESTROY owner=" + m_owner.GetHashCode() + " hwnd=" + hWnd);
                 lock (s_byHwnd) s_byHwnd.Remove(hWnd);

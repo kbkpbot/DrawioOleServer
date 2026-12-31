@@ -1,0 +1,111 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace DrawioOleServer
+{
+    partial class DrawioOleObject
+    {
+        // --- IOleObject ---
+        public int SetClientSite(IOleClientSite pClientSite) { Program.NoteActivity(); SetSite(pClientSite); return Native.S_OK; }
+        public int GetClientSite(out IOleClientSite ppClientSite) { lock (m_sync) ppClientSite = m_site; return Native.S_OK; }
+        public int SetHostNames(string szContainerApp, string szContainerObj) { return Native.S_OK; }
+        public int Close(uint dwSaveOption)
+        {
+            EditorWindow.CloseIfOwner(this);
+            bool dirty;
+            IOleClientSite site;
+            lock (m_sync) { dirty = m_dirty; site = m_site; }
+            if ((dwSaveOption & 1 /*OLECLOSE_SAVEIFDIRTY*/) != 0 && (dwSaveOption & 2 /*OLECLOSE_NOSAVE*/) == 0 && dirty)
+            {
+                try { if (site != null) site.SaveObject(); } catch { }
+            }
+            MarkClosed();
+            return Native.S_OK;
+        }
+        public int SetMoniker(uint dwWhichMoniker, IntPtr pmk) { return Native.S_OK; }
+        public int GetMoniker(uint dwAssign, uint dwWhichMoniker, out IntPtr ppmk) { ppmk = IntPtr.Zero; return Native.E_NOTIMPL; }
+        public int InitFromData(IntPtr pDataObject, int fCreation, uint dwReserved) { return Native.E_NOTIMPL; }
+        public int GetClipboardData(uint dwReserved, out IntPtr ppDataObject)
+        {
+            ppDataObject = Marshal.GetIUnknownForObject(this);
+            return Native.S_OK;
+        }
+
+        public int DoVerb(int iVerb, IntPtr lpmsg, IOleClientSite pActiveSite, int lindex, IntPtr hwndParent, IntPtr lprcPosRect)
+        {
+            Program.LogWrite("DoVerb " + iVerb);
+            Program.NoteActivity();
+            if (pActiveSite != null) SetSite(pActiveSite);
+            if (iVerb == Native.OLEIVERB_PRIMARY || iVerb == Native.OLEIVERB_OPEN ||
+                iVerb == Native.OLEIVERB_INPLACEACTIVATE || iVerb == Native.OLEIVERB_UIACTIVATE)
+            {
+                IntPtr ownerHwnd = hwndParent;
+                IOleClientSite clientSite;
+                lock (m_sync) clientSite = m_site;
+                if (ownerHwnd == IntPtr.Zero && clientSite != null)
+                {
+                    IOleInPlaceSite site = clientSite as IOleInPlaceSite;
+                    if (site != null)
+                    {
+                        try { site.GetWindow(out ownerHwnd); }
+                        catch { ownerHwnd = IntPtr.Zero; }
+                    }
+                }
+                try { return EditorWindow.Open(this, ownerHwnd) ? Native.S_OK : Native.E_FAIL; }
+                catch (Exception ex) { Program.LogWrite("DoVerb open failed: " + ex); return Native.E_FAIL; }
+            }
+            if (iVerb == Native.OLEIVERB_SHOW) return Native.S_OK;
+            if (iVerb == Native.OLEIVERB_HIDE) { EditorWindow.CloseIfOwner(this); return Native.S_OK; }
+            return Native.E_NOTIMPL;
+        }
+
+        public int EnumVerbs(out IEnumOLEVERB ppEnumOleVerb) { ppEnumOleVerb = new EnumOleVerbImpl(); return Native.S_OK; }
+        public int Update() { return Native.S_OK; }
+        public int IsUpToDate() { return m_dirty ? Native.S_FALSE : Native.S_OK; }
+        public int GetUserClassID(out Guid pClsid) { pClsid = Program.CLSID; return Native.S_OK; }
+        public int GetUserType(uint dwFormOfType, out IntPtr pszUserType)
+        {
+            pszUserType = Marshal.StringToCoTaskMemUni("Draw.io Diagram");
+            return Native.S_OK;
+        }
+        public int SetExtent(uint dwDrawAspect, ref Native.SIZE psizel)
+        {
+            lock (m_sync)
+            {
+                if (dwDrawAspect == Native.DVASPECT_CONTENT && psizel.cx > 0 && psizel.cy > 0)
+                {
+                    m_extent = psizel;
+                    m_extentFromContainer = true;
+                }
+            }
+            return Native.S_OK;
+        }
+        public int GetExtent(uint dwDrawAspect, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
+        public int Advise(IAdviseSink pAdvSink, out uint pdwConnection)
+        {
+            int hr = m_oleAdviseHolder.Advise(pAdvSink, out pdwConnection);
+            Program.LogWrite("IOleObject.Advise hr=0x" + hr.ToString("X8") + " cookie=" + pdwConnection);
+            return hr;
+        }
+        public int Unadvise(uint dwConnection)
+        {
+            int hr = m_oleAdviseHolder.Unadvise(dwConnection);
+            Program.LogWrite("IOleObject.Unadvise hr=0x" + hr.ToString("X8") + " cookie=" + dwConnection);
+            return hr;
+        }
+        public int EnumAdvise(out IntPtr ppenumAdvise)
+        {
+            ppenumAdvise = IntPtr.Zero;
+            return Native.OLE_E_ADVISENOTSUPPORTED;
+        }
+        public int GetMiscStatus(uint dwAspect, out uint pdwStatus)
+        {
+            pdwStatus = Native.OLEMISC_SETCLIENTSITEFIRST | Native.OLEMISC_CANTLINKINSIDE | Native.OLEMISC_RECOMPOSEONRESIZE;
+            return Native.S_OK;
+        }
+        public int SetColorScheme(IntPtr pLogpal) { return Native.S_OK; }
+
+    }
+}

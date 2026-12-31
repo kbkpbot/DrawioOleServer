@@ -9,6 +9,39 @@ function New-PowerPointApplication {
   return $app
 }
 
+function Get-ZipEntryBytes([string]$path, [string]$pattern) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $z = [IO.Compression.ZipFile]::OpenRead($path)
+  try {
+    $e = $z.Entries | Where-Object { $_.FullName -like $pattern } | Select-Object -First 1
+    if (-not $e) { throw "Missing $pattern in $path" }
+    $ms = New-Object IO.MemoryStream
+    $s = $e.Open(); $s.CopyTo($ms); $s.Close()
+    return ,$ms.ToArray()
+  } finally { $z.Dispose() }
+}
+
+function Find-OleEditorWindow {
+  if (-not ('OleEditorFinder' -as [type])) {
+    Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public class OleEditorFinder {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  public static IntPtr Find() {
+    IntPtr f = IntPtr.Zero;
+    EnumWindows((h,l)=>{ var c=new StringBuilder(128); GetClassName(h,c,128);
+      if (c.ToString()=="DrawioOleEditor" && IsWindowVisible(h)) { f=h; return false; } return true; }, IntPtr.Zero);
+    return f;
+  }
+}
+'@
+  }
+  return [OleEditorFinder]::Find()
+}
+
 function Invoke-TestSuite([string[]]$exeArgs, [int]$timeoutSec = 180) {
   $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
   $exe = Join-Path $root 'out\DrawioOleServer.Tests.exe'

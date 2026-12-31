@@ -1,0 +1,67 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace DrawioOleServer
+{
+    partial class DrawioOleObject
+    {
+        // --- IViewObject2 ---
+        public int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, uint dwContinue)
+        {
+            Program.NoteActivity();
+            if (dwDrawAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
+            if (lprcBounds == IntPtr.Zero || hdcDraw == IntPtr.Zero) return Native.S_OK;
+            byte[] emf;
+            lock (m_sync) emf = m_emf;
+            if (emf == null) return Native.S_OK;
+            Native.RECT rc = (Native.RECT)Marshal.PtrToStructure(lprcBounds, typeof(Native.RECT));
+            Native.SIZE content;
+            lock (m_sync) content = m_contentExtent;
+            rc = EditorCanvas.FitInside(rc, content.cx, content.cy);
+            IntPtr hemf = Native.SetEnhMetaFileBits((uint)emf.Length, emf);
+            if (hemf != IntPtr.Zero)
+            {
+                Native.PlayEnhMetaFile(hdcDraw, hemf, ref rc);
+                Native.DeleteEnhMetaFile(hemf);
+            }
+            return Native.S_OK;
+        }
+        public int GetColorSet(uint a, int b, IntPtr c, IntPtr d, IntPtr e, out IntPtr p) { p = IntPtr.Zero; return Native.E_NOTIMPL; }
+        public int Freeze(uint a, int b, IntPtr c, out uint p) { p = 0; return Native.E_NOTIMPL; }
+        public int Unfreeze(uint a) { return Native.S_OK; }
+        public int SetAdvise(uint aspects, uint advf, IntPtr pAdvSink)
+        {
+            if ((advf & Native.ADVF_NODATA) != 0) return Native.E_INVALIDARG;
+            IAdviseSink sink = pAdvSink != IntPtr.Zero
+                ? (IAdviseSink)Marshal.GetObjectForIUnknown(pAdvSink) : null;
+            IAdviseSink old;
+            lock (m_sync)
+            {
+                old = m_viewAdviseSink;
+                m_viewAdviseSink = (advf & Native.ADVF_ONLYONCE) == 0 ? sink : null;
+                m_viewAdviseAspect = aspects;
+                m_viewAdviseFlags = advf;
+            }
+            ReleaseCom(old);
+            if (sink != null && (advf & Native.ADVF_PRIMEFIRST) != 0)
+            {
+                try { sink.OnViewChange(aspects, -1); }
+                catch (Exception ex) { Program.LogWrite("Prime OnViewChange failed: " + ex.Message); }
+            }
+            if ((advf & Native.ADVF_ONLYONCE) != 0) ReleaseCom(sink);
+            Program.LogWrite("IViewObject2.SetAdvise aspects=" + aspects + " advf=" + advf + " sink=" + (sink != null));
+            return Native.S_OK;
+        }
+        public int GetAdvise(out uint aspects, out uint advf, out IntPtr pAdvSink)
+        {
+            IAdviseSink sink;
+            lock (m_sync) { aspects = m_viewAdviseAspect; advf = m_viewAdviseFlags; sink = m_viewAdviseSink; }
+            pAdvSink = sink != null ? Marshal.GetIUnknownForObject(sink) : IntPtr.Zero;
+            return Native.S_OK;
+        }
+        public int GetExtent(uint dwDrawAspect, int lindex, IntPtr ptd, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
+
+    }
+}

@@ -50,6 +50,14 @@
 - 离线实证（`scripts/verify-offline-traffic.ps1`，已纳入全量验收）：通过 `DRAWIO_OLE_DIAG=1` + `DRAWIO_OLE_NETLOG` 启用 Chromium net-log，在 PowerPoint 插入真实文件 → 激活编辑器 → 保存回流的完整周期中采样 WebView2 进程 TCP 连接并解析 net-log。26 条 URL 记录中**非本地内容请求为 0**，服务器日志无 `BLOCKED external request`；仅有 1–3 条 Edge WebView2 运行时自身的后台配置/SmartScreen 连接（`config.edge.skype.com`、`*.smartscreen.microsoft.com`），与嵌入图形内容无关。
 - Word 自动化再次复核：Word 16.0 COM 可创建文档，但 `InlineShapes.AddOLEObject` 插入内置 `Excel.Sheet.12` 同样在 60 秒内挂起且无可见对话框，确认属本机 Word 自动化阻塞，需人工在 Word UI 中验证。
 
+## 2026-12-31 全仓代码审核整改
+
+- `OleObject.Load(IStorage)` 同步 `m_contentExtent` 与加载的 extent，避免重开已保存文档时 `Draw` 与 `GetExtent` 不一致；`Close` 加锁读取 `m_dirty` 并区分 `OLECLOSE_SAVEIFDIRTY`/`NOSAVE`。
+- `DoVerb` 以 `as IOleInPlaceSite` 安全查询容器窗口；`EnumAdvise`/`EnumDAdvise` 返回 `OLE_E_ADVISENOTSUPPORTED`；`SetAdvise` 支持 `ADVF_ONLYONCE`/`ADVF_PRIMEFIRST` 并拒绝 `ADVF_NODATA`；`DataAdviseHolder` 支持 `ADVF_NODATA`。
+- `EmfToWmf` 回放失败时抛异常触发 PNG 回退，不再把空 WMF 交给容器；`SharedEnvironment` 加锁；`DetachResources` 空值防御；`Program.Main` 失败路径释放 OLE；`Log` 处理 `AbandonedMutexException`。
+- `OleObject.cs` 按 COM 接口拆为 7 个 partial 文件；Win32 常量统一入 `Native`；删除死代码 `NotifyEditorClosed`；诊断用 JS 错误转发由 `DRAWIO_OLE_DIAG=1` 门控；脚本抽出 `Get-ZipEntryBytes`/`Find-OleEditorWindow`，补充「静态状态与线程归属」文档。
+- 验证：7 个测试套件 `ALL PASS`；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`。
+
 ## 已知限制与待人工确认
 
 1. **Word UI 路径未在本机自动化验证**：本机 Word 的 `InlineShapes.AddOLEObject` 自动化连内置 `Excel.Sheet.12` 都会挂起，属 Word 自动化/环境阻塞，不是本服务器缺陷。需在 Word 中手动「插入 → 对象 → Draw.io Diagram」验证双击弹窗、内联对象缩放与保存回流。

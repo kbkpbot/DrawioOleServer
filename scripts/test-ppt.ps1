@@ -13,12 +13,6 @@ try {
   $pres.SaveAs($target, 24)
   $pres.Close()
 } finally { $ppt.Quit() }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$z = [IO.Compression.ZipFile]::OpenRead($target)
-$entries = $z.Entries | ForEach-Object { $_.FullName }
-$z.Dispose()
-$bin = $entries | Where-Object { $_ -like 'ppt/embeddings/oleObject*.bin' } | Select-Object -First 1
-$emf = $entries | Where-Object { $_ -like 'ppt/media/image*.emf' } | Select-Object -First 1
-if (-not $bin) { throw 'Missing OLE binary in pptx' }
-if (-not $emf) { throw 'Missing EMF preview in pptx' }
-Write-Host "OK $bin $emf"
+$null = Get-ZipEntryBytes $target 'ppt/embeddings/oleObject*.bin'
+$null = Get-ZipEntryBytes $target 'ppt/media/image*.emf'
+Write-Host 'OK ppt/embeddings/oleObject1.bin ppt/media/image1.emf'

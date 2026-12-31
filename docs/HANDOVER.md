@@ -62,6 +62,18 @@
 - 每个服务器进程使用**独立的 WebView2 user-data 目录**（`drawio-ole-server-wv2-<pid>`）；共享目录会在新旧进程重叠时触发 Chromium profile 锁。启动与退出时 `Program.CleanupWebView2Temp()` 删除本进程目录及 owner pid 已退出的陈旧目录，避免 `%TEMP%` 堆积。
 - `OfflineWebView.Configure()` 在两个 WebView2 实例（编辑窗口与隐藏预览）上注册 `WebResourceRequested` 白名单，仅放行 `drawio.ole.local` / `data:` / `blob:` / `about:` / `edge://`，其余请求一律返回 403；`setup-dependencies.ps1` 同时将 `index.html` 的 CSP 收紧为 `connect-src 'self'; img-src 'self' data:;`。解绑时调用 `OfflineWebView.Detach()` 与 `EmbedBridge.Dispose()`，并释放事件订阅与等待事件。
 
+**静态状态与线程归属**
+
+| 状态 | 所在类 | 访问线程 / 锁 | 职责 |
+| --- | --- | --- | --- |
+| `s_staPumpHwnd` / `s_staThreadId` | `Program` | STA 主线程创建，全局只读 | STA 消息泵与 `RunOnSta` 目标 |
+| `s_lastActivityTicks` / `s_lockCount` / `s_quitTimer` | `Program` | 任意线程，`Interlocked` / `Volatile` | 30 秒空闲退出与创建期防退出锁 |
+| `s_windows` / `s_byHwnd` | `EditorWindow` | STA 主线程，`lock` | owner→窗口、HWND→实例映射；静态 WndProc 路由 |
+| `s_pendingClose` / `s_env` / `s_envLock` | `EditorWindow` | STA 主线程，`lock` | 待关闭 Controller 队列与进程内共享 WebView2 环境 |
+| `s_ready` / `s_controller` / `s_bridge` | `PreviewRenderer` | STA 主线程 | 隐藏离屏 draw.io SVG 渲染器 |
+| `m_advises` / `m_dataAdviseHolder` / `m_viewAdviseSink` | `AdviseHolders` / `OleObject` | 命中线程，`lock` | 三类 OLE 建议连接与异步通知 |
+| `m_sync` 保护的对象状态 | `OleObject` | 任意线程，`lock (m_sync)` | XML、预览字节、extent、client site、dirty |
+
 ### 3.3 服务器 lifetime
 - **单一 5 秒周期定时器轮询 + 30 秒空闲退出**（`Program.IdleExitMs`）：任何 OLE 入口调用 `NoteActivity()` 仅刷新 `s_lastActivityTicks`，不取消定时器；`CoInitialize` 后由 `InitStaPump()` 启动周期检查，无锁、无编辑窗口且空闲满 30 秒才退出；处理退出消息前二次校验 `ShouldQuitNow()` 消除竞态。
 - 早期实现用一次性 `Timer`，`NoteActivity()` 会取消它，若最后一次活动来自 `GetData/Draw` 等入口且容器不调 `Close`，定时器不再重建而遗留孤儿进程；现改为周期轮询彻底消除该缺口。

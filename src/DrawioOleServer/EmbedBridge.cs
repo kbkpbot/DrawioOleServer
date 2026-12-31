@@ -37,19 +37,21 @@ namespace DrawioOleServer
                     };
                 }
             };
-            window.addEventListener('error', function(e){
-                window.chrome.webview.postMessage(JSON.stringify({event:'jserror', message:String(e.message), lineno:e.lineno}));
-            });
-            window.addEventListener('unhandledrejection', function(e){
-                window.chrome.webview.postMessage(JSON.stringify({event:'jserror', message:'REJECTION:' + String(e.reason)}));
-            });
-            try { var __origConsoleError = console.error;
-                console.error = function(){
-                    window.chrome.webview.postMessage(JSON.stringify({event:'jserror',
-                        message:'CONSOLE:' + Array.prototype.join.call(arguments, ' ')}));
-                    __origConsoleError.apply(console, arguments);
-                };
-            } catch (e4) {}
+            if (__OLE_DIAG__) {
+                window.addEventListener('error', function(e){
+                    window.chrome.webview.postMessage(JSON.stringify({event:'jserror', message:String(e.message), lineno:e.lineno}));
+                });
+                window.addEventListener('unhandledrejection', function(e){
+                    window.chrome.webview.postMessage(JSON.stringify({event:'jserror', message:'REJECTION:' + String(e.reason)}));
+                });
+                try { var __origConsoleError = console.error;
+                    console.error = function(){
+                        window.chrome.webview.postMessage(JSON.stringify({event:'jserror',
+                            message:'CONSOLE:' + Array.prototype.join.call(arguments, ' ')}));
+                        __origConsoleError.apply(console, arguments);
+                    };
+                } catch (e4) {}
+            }
             window.addEventListener('DOMContentLoaded', __oleInstallHook, true);
             window.addEventListener('load', __oleInstallHook, true);
             setTimeout(__oleInstallHook, 0);
@@ -106,7 +108,9 @@ namespace DrawioOleServer
             m_owner = owner;
             m_close = close;
             m_webview.WebMessageReceived += OnMessage;
-            Program.WaitPumped(m_webview.AddScriptToExecuteOnDocumentCreatedAsync(SHIM));
+            string shim = SHIM.Replace("__OLE_DIAG__",
+                Environment.GetEnvironmentVariable("DRAWIO_OLE_DIAG") == "1" ? "true" : "false");
+            Program.WaitPumped(m_webview.AddScriptToExecuteOnDocumentCreatedAsync(shim));
         }
 
         public void Dispose()

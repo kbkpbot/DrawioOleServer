@@ -18,6 +18,8 @@ namespace DrawioOleServer
         public const int DV_E_TYMED = unchecked((int)0x80040069);
         public const int DV_E_ASPECT = unchecked((int)0x80040066);
         public const int CLASS_E_NOAGGREGATION = unchecked((int)0x80040110);
+        public const int OLE_E_NOCONNECTION = unchecked((int)0x80040004);
+        public const int OLE_E_ADVISENOTSUPPORTED = unchecked((int)0x80040003);
         public const int OLEIVERB_PRIMARY = 0;
         public const int OLEIVERB_SHOW = -1;
         public const int OLEIVERB_OPEN = -2;
@@ -34,6 +36,21 @@ namespace DrawioOleServer
         public const short CF_METAFILEPICT = 3;
         public const short CF_ENHMETAFILE = 14;
         public const short CF_UNICODETEXT = 13;
+        public const uint WM_CREATE = 0x0001;
+        public const uint WM_DESTROY = 0x0002;
+        public const uint WM_SIZE = 0x0005;
+        public const uint WM_PAINT = 0x000F;
+        public const uint WM_CLOSE = 0x0010;
+        public const uint WM_SETICON = 0x0080;
+        public const int ICON_SMALL = 0;
+        public const int ICON_BIG = 1;
+        public const int SW_SHOW = 9;
+        public const uint GA_ROOT = 2;
+        public const int LOGPIXELSX = 88;
+        public const int MM_ANISOTROPIC = 8;
+        public const uint ADVF_NODATA = 1;
+        public const uint ADVF_PRIMEFIRST = 2;
+        public const uint ADVF_ONLYONCE = 4;
         public const uint WM_APP = 0x8000;
         public const uint WM_RUN_ON_STA = WM_APP + 1;
 

@@ -17,14 +17,7 @@ try {
   $pres.SaveAs($target, 24)
   $pres.Close()
 } finally { $ppt.Quit() }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$z = [IO.Compression.ZipFile]::OpenRead($target)
-$emfName = ($z.Entries | Where-Object { $_.FullName -like 'ppt/media/image*.emf' } | Select-Object -First 1).FullName
-if (-not $emfName) { throw 'No EMF preview in pptx' }
-$e = $z.GetEntry($emfName)
-$ms = New-Object System.IO.MemoryStream
-$s = $e.Open(); $s.CopyTo($ms); $s.Close(); $z.Dispose()
-[IO.File]::WriteAllBytes((Join-Path $out 'realfile-preview.emf'), $ms.ToArray())
+[IO.File]::WriteAllBytes((Join-Path $out 'realfile-preview.emf'), (Get-ZipEntryBytes $target 'ppt/media/image*.emf'))
 Add-Type -AssemblyName System.Drawing
 $mf = New-Object System.Drawing.Imaging.Metafile (Join-Path $out 'realfile-preview.emf')
 $b = New-Object System.Drawing.Bitmap 1200, 693
@@ -32,4 +25,4 @@ $g = [System.Drawing.Graphics]::FromImage($b)
 $g.Clear([System.Drawing.Color]::White)
 $g.DrawImage($mf, (New-Object System.Drawing.Rectangle 0,0,1200,693))
 $b.Save((Join-Path $out 'realfile-preview.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-Write-Host "OK $emfName $($ms.Length) bytes -> out/realfile-preview.png"
+Write-Host "OK ppt/media/image1.emf $((Get-Item (Join-Path $out 'realfile-preview.emf')).Length) bytes -> out/realfile-preview.png"
