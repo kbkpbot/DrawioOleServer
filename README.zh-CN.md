@@ -1,0 +1,76 @@
+# DrawioOleServer — 面向 Office / WPS 的 draw.io OLE 服务器
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+一个 Windows 进程外 OLE 本地服务器，让 draw.io 图形像 Visio 对象一样嵌入 Word、PowerPoint 和 WPS：未激活时显示缓存的**真矢量 EMF/WMF 预览**，双击弹出**独立、完全离线的 draw.io 编辑器**，保存后把 XML 与刷新后的预览回流到 OLE 复合文档。
+
+## 主要特性
+
+- **自包含嵌入对象** — 图形 XML、矢量预览与编辑器资源随文档一起保存；即使未安装本服务器，已保存的文档仍可正常查看。
+- **预览由 draw.io 官方导出** — 由随包 draw.io webapp 导出官方 SVG 后转换为矢量 EMF/WMF（不使用手写的 XML→SVG 近似实现），放大不失真；动态注册本机字体别名，中文粗体不失真。
+- **完全离线编辑** — WebView2 虚拟域映射、严格 CSP 与外部请求拦截；不访问网络，也无需另装 Inkscape / Java / LibreOffice。
+- **界面语言跟随系统** — 编辑器按 Windows 系统显示语言切换（支持 40+ 种 draw.io 语言）。
+- **画布自适应内容** — 对象尺寸按绘图内容的实际边界调整。
+- **便携安装/卸载** — 默认每用户安装（也支持 `-Machine` 管理员安装），注册前备份 `.drawio` 关联，卸载时原样恢复。
+
+## 从 Release ZIP 安装（推荐）
+
+从 [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.0.0) 下载 `DrawioOleServer-v1.0.0-win-x64.zip`，解压后运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+卸载（同时恢复原有 `.drawio` 文件关联）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall
+```
+
+运行依赖：Windows 10/11 x64、.NET Framework 4.8、Microsoft Edge WebView2 Evergreen Runtime（不随包分发，缺失时需自行安装）。默认每用户安装不需要管理员权限。
+
+## 使用方法
+
+1. 在 PowerPoint / Word / WPS 中选择「插入 → 对象 → 由文件创建」并选中 `.drawio` 文件（或「新建 → Draw.io Diagram」）。
+2. 图形以清晰的矢量对象显示；双击即可打开独立的 draw.io 编辑窗口。
+3. 编辑后点击「保存并退出」（或保存并关闭编辑窗口），OLE XML、EMF/WMF 预览及容器通知会自动更新。
+
+## 从源码构建
+
+构建依赖：Visual Studio 2022（任意版本，含 MSBuild/Roslyn 与 .NET Framework 4.7.2+ 引用程序集）、Python 3、draw.io Desktop（用于解包 `app.asar`）。工具链通过 `vswhere` 与标准安装路径自动发现；`setup-dependencies.ps1` 也支持 `-Asar <app.asar路径>` 与 `-VisualStudio <VS路径>` 参数。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-dependencies.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Target All
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\register.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-registry.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
+```
+
+本地生成发行 ZIP：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.0.0`。
+
+`register.ps1` 在注册前备份已有的 `.drawio` 文件关联，卸载时原样恢复。
+
+## 架构
+
+| 组件 | 职责 |
+| --- | --- |
+| `Program.cs` | STA 消息泵、`CoRegisterClassObject`、30 秒空闲退出 |
+| `OleObject*.cs` | `IOleObject`、`IPersistStorage`、`IPersistFile`、`IViewObject2`、`IDataObject` 及原地激活桩 |
+| `AdviseHolders.cs` | 托管 OLE 建议连接协议（`SendOnDataChange` / `OnViewChange` / `SaveObject` / `SendOnSave`） |
+| `EditorWindow.cs` / `PreviewRenderer.cs` | 静态 WndProc 编辑窗口宿主与隐藏离屏 draw.io SVG 渲染器 |
+| `EmbedBridge.cs` | `embed=1&proto=json` postMessage 桥接与离线请求拦截 |
+| `PreviewConverter.cs` / `EditorCanvas.cs` / `EditorLanguage.cs` | SVG→矢量 EMF/WMF、内容自适应尺寸、系统语言映射 |
+| `OleStorage.cs` / `PersistFile.cs` | 复合文档流与 `.drawio`/`.xml`/`.png` 读取 |
+
+所有 PowerShell 脚本均为纯 ASCII（兼容 Windows PowerShell 5.1）。详细设计、踩坑记录与验收历史见 `docs/HANDOVER.md`、`docs/AGENT-HANDOVER.md` 和 `docs/acceptance-notes.md`。
+
+## 已知限制
+
+- 仅支持 Windows x64。Word 界面的插入路径尚未通过自动化确认（某些环境下即使是内置 OLE 对象，脚本自动化也会卡住）；PowerPoint 与 WPS 已验证。
+- Windows 显示缩放高于 100% 时，PowerPoint 将 `CF_METAFILEPICT` 转为缓存 EMF 的过程中可能把画布放大而记录仍按 96 DPI，导致图形周围出现留白；100% 缩放下预览与内容完全贴合（见 `scripts/verify-content-fit.ps1`）。
+- WPS 无法打开文件名包含多个点的 `.drawio` 文件（如 `图1.15_模型火车控制系统.drawio`）；PowerPoint 不受影响。
+
+## 许可证
+
+本项目自身代码采用 Apache-2.0 许可（`LICENSE`）。随包第三方组件：draw.io webapp（Apache-2.0）、SVG.NET（MS-PL）、ExCSS 与 .NET Foundation 的组件（MIT）、Microsoft.Web.WebView2 互操作程序集（Microsoft Edge WebView2 Runtime License Terms；Evergreen Runtime 本身不随包分发）。详见 `NOTICE`、`LICENSE-MS-PL.txt`、`LICENSE-MIT.txt`。

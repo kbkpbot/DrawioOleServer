@@ -1,22 +1,43 @@
 # DrawioOleServer — Draw.io OLE Server for Office / WPS
 
-An out-of-process Windows OLE local server that embeds draw.io diagrams into Word, PowerPoint and WPS like Visio objects: a cached **true-vector EMF/WMF preview** when inactive, and a **double-click to open the bundled offline draw.io editor** with save-back to the embedded OLE compound document.
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-| English | 中文 |
-| --- | --- |
-| Self-contained OLE object; documents remain portable even if this server is not installed. | 自包含嵌入对象；未安装本服务器仍可正常查看已保存文档。 |
-| Previews are exported by the bundled draw.io webapp (no hand-written XML→SVG approximation) and converted to vector EMF/WMF. | 预览图由内嵌 draw.io 导出官方 SVG 后转真矢量 EMF/WMF，放大不失真。 |
-| Independent top-level editor window, offline via WebView2 virtual host mapping and strict CSP. | 独立顶层编辑窗口，WebView2 虚拟域映射 + 严格 CSP，完全离线。 |
-| Editor UI language follows the Windows display language (40+ draw.io locales). | 编辑器界面语言跟随 Windows 系统显示语言（40+ 种 draw.io 语言）。 |
-| C# / .NET Framework 4.8 x64, COM local server (`DrawioOle.Document`). | C# / .NET Framework 4.8 x64，COM 本地服务器（`DrawioOle.Document`）。 |
+An out-of-process Windows OLE local server that embeds draw.io diagrams into Word, PowerPoint and WPS like Visio objects. An inactive object displays a cached **true-vector EMF/WMF preview**; double-clicking opens an **independent, fully offline draw.io editor**, and saving writes the XML and refreshed preview back into the OLE compound document.
 
-## Prerequisites
+## Features
 
-- Windows 10/11 x64, .NET Framework 4.8 runtime, Microsoft Edge WebView2 Evergreen Runtime
-- Visual Studio 2022 (any edition) with MSBuild/Roslyn and .NET Framework 4.7.2+ reference assemblies
-- Python 3 (to unpack `app.asar`) and draw.io Desktop installed, **or** pass `-Asar <path-to-app.asar>` / `-VisualStudio <path>` to `scripts/setup-dependencies.ps1`
+- **Self-contained OLE object** — XML, vector preview and editor assets travel inside the document; saved files remain viewable even if the server is not installed.
+- **Vector previews from draw.io itself** — previews are exported as official SVG by the bundled draw.io webapp and converted to vector EMF/WMF (no hand-written XML→SVG approximation); zoom stays sharp and CJK text keeps its weight via dynamically registered local font aliases.
+- **Offline editing** — WebView2 virtual-host mapping, strict CSP and an external request blocker; no network access, no separate Inkscape/Java/LibreOffice installation.
+- **System-language UI** — the editor follows the Windows display language (40+ draw.io locales).
+- **Content-adaptive canvas** — object extent follows the actual drawing bounds.
+- **Portable installation** — per-user install/uninstall (or `-Machine` for all users) with `.drawio` association backup and restore.
 
-## Quick start
+## Install from the release ZIP (recommended)
+
+Download `DrawioOleServer-v1.0.0-win-x64.zip` from [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.0.0), extract it, then run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+To uninstall (restores the previous `.drawio` association):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall
+```
+
+Requirements at runtime: Windows 10/11 x64, .NET Framework 4.8, and the **Microsoft Edge WebView2 Evergreen Runtime** (not redistributed; install it if missing). No administrator rights are needed for the default per-user install.
+
+## Usage
+
+1. In PowerPoint / Word / WPS, choose **Insert → Object → Create from file** and select a `.drawio` file (or **Create new → Draw.io Diagram**).
+2. The diagram appears as a crisp vector object; double-click it to open the draw.io editor window.
+3. Edit the diagram and click **Save & Exit** (or save and close the editor). The OLE XML, EMF/WMF preview and container notifications are updated automatically.
+
+## Build from source
+
+Requirements: Visual Studio 2022 (any edition) with MSBuild/Roslyn and .NET Framework 4.7.2+ reference assemblies, Python 3, and draw.io Desktop (to unpack its `app.asar`). Tools are discovered automatically via `vswhere` and standard install paths; `setup-dependencies.ps1` also accepts `-Asar <path-to-app.asar>` and `-VisualStudio <path>`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-dependencies.ps1
@@ -26,12 +47,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-registry.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 ```
 
-Per-user install/uninstall (no admin required by default):
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall
-```
+To create a release ZIP locally: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.0.0`.
 
 `register.ps1` backs up the existing `.drawio` file association before registering and restores it exactly on uninstall.
 
@@ -47,13 +63,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
 | `PreviewConverter.cs` / `EditorCanvas.cs` / `EditorLanguage.cs` | SVG→vector EMF/WMF, content-adaptive extent, system-language mapping |
 | `OleStorage.cs` / `PersistFile.cs` | Compound-document streams and `.drawio`/`.xml`/`.png` readers |
 
-See `docs/HANDOVER.md` (detailed design and pitfalls), `docs/AGENT-HANDOVER.md` (quick-start guardrails) and `docs/acceptance-notes.md` (verification history) — currently in Chinese.
+All PowerShell scripts are pure ASCII (Windows PowerShell 5.1 compatible). Detailed design notes, pitfalls and verification history are in `docs/HANDOVER.md`, `docs/AGENT-HANDOVER.md` and `docs/acceptance-notes.md` (currently Chinese).
 
 ## Known limitations
 
-- Windows x64 only; Word UI path requires manual confirmation (automation hangs even on built-in OLE objects in some environments).
-- At Windows display scaling above 100 %, PowerPoint's conversion of `CF_METAFILEPICT` into its cached EMF can double the frame while keeping 96-DPI records, leaving blank margins. At 100 % scaling the preview fits content tightly (verified with `scripts/verify-content-fit.ps1`).
-- WPS cannot open `.drawio` file names containing multiple dots (`图1.15_xxx.drawio`); PowerPoint is unaffected.
+- Windows x64 only. The Word UI insertion path has not been confirmed by automation (scripted automation hangs even on built-in OLE objects in some environments); PowerPoint and WPS are verified.
+- At Windows display scaling above 100 %, PowerPoint's conversion of `CF_METAFILEPICT` into its cached EMF can double the frame while keeping 96-DPI records, leaving blank margins around the drawing. At 100 % scaling the preview fits the content tightly (see `scripts/verify-content-fit.ps1`).
+- WPS cannot open `.drawio` file names containing multiple dots (e.g. `图1.15_model.drawio`); PowerPoint is unaffected.
 
 ## License
 
