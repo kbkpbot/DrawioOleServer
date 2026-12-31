@@ -11,6 +11,7 @@ $checks = @(
   @{ P = "CLSID\$clsid\InprocHandler32"; N = '(default)'; V = 'ole32.dll' },
   @{ P = "CLSID\$clsid\ProgID"; N = '(default)'; V = 'DrawioOle.Document' },
   @{ P = "CLSID\$clsid\Insertable"; N = '(default)'; V = '' },
+  @{ P = "CLSID\$clsid\MiscStatus"; N = '(default)'; V = '0' },
   @{ P = "CLSID\$clsid\MiscStatus\1"; N = '(default)'; V = '655377' },
   @{ P = "CLSID\$clsid"; N = 'DefaultExtension'; V = '.drawio,Draw.io Diagram (.drawio)' },
   @{ P = "CLSID\$clsid\AuxUserType"; N = '2'; V = 'Draw.io' },
@@ -20,6 +21,10 @@ $checks = @(
   @{ P = "CLSID\$clsid\Verb\0"; N = '(default)'; V = '&Edit' },
   @{ P = "CLSID\$clsid\Verb\1"; N = '(default)'; V = '&Open' },
   @{ P = "DrawioOle.Document\CLSID"; N = '(default)'; V = $clsid },
+  @{ P = "DrawioOle.Document\Insertable"; N = '(default)'; V = '' },
+  @{ P = "DrawioOle.Document\DocObject"; N = '(default)'; V = '0' },
+  @{ P = "DrawioOle.Document\protocol\StdFileEditing\server"; N = '(default)'; V = $exe },
+  @{ P = "DrawioOle.Document\protocol\StdFileEditing\verb\0"; N = '(default)'; V = '&Edit' },
   @{ P = ".drawio"; N = 'PersistentHandler'; V = '{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}' },
   @{ P = "CLSID\{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}\PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}"; N = '(default)'; V = $clsid }
 )

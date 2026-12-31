@@ -95,6 +95,7 @@ if ($Unregister) {
   Set-Reg "CLSID\$clsid\ProgID" '(default)' 'DrawioOle.Document'
   Set-Reg "CLSID\$clsid\Insertable" '(default)' ''
   # 131089 | OLEMISC_INSERTABLE (0x80000): exposes the class in Office's Insert Object list.
+  Set-Reg "CLSID\$clsid\MiscStatus" '(default)' '0'
   Set-Reg "CLSID\$clsid\MiscStatus\1" '(default)' '655377'
   Set-Reg "CLSID\$clsid\DefaultIcon" '(default)' "$exe,0"
   Set-Reg "CLSID\$clsid" 'DefaultExtension' '.drawio,Draw.io Diagram (.drawio)'
@@ -105,6 +106,12 @@ if ($Unregister) {
   Set-Reg "CLSID\$clsid\Verb\1" '(default)' '&Open'
   Set-Reg "DrawioOle.Document" '(default)' 'Draw.io Diagram'
   Set-Reg "DrawioOle.Document\CLSID" '(default)' $clsid
+  # Office's Insert Object list enumerates ProgID-level Insertable/StdFileEditing keys
+  # (MSDN OleUIInsertObject / Protocol\StdFileEditing), not only CLSID-level keys.
+  Set-Reg "DrawioOle.Document\Insertable" '(default)' ''
+  Set-Reg "DrawioOle.Document\DocObject" '(default)' '0'
+  Set-Reg "DrawioOle.Document\protocol\StdFileEditing\server" '(default)' $exe
+  Set-Reg "DrawioOle.Document\protocol\StdFileEditing\verb\0" '(default)' '&Edit'
   # OLE persistent handler so Office "Create from file" calls our IPersistFile for .drawio
   Set-Reg ".drawio" '(default)' 'DrawioOle.Document'
   Set-Reg ".drawio" 'PersistentHandler' $handler
