@@ -21,6 +21,7 @@
 | 关闭后再次双击 | 修复四个根因：① 窗口类 `WndProc` 改为静态回调 + `hWnd→实例` 映射（原实现所有窗口共用首个实例，关闭时删错映射项）；② 服务器退出改为基于「最后活动时间」的 30 秒空闲退出（不再依赖容器是否调用 `IOleObject::Close`），处理退出消息前二次校验活动时间戳以消除竞态；③ 每个服务器进程使用独立 WebView2 profile 目录；④ 编辑器窗口为容器拥有的顶层窗口且瞬时置顶。PPT 与 WPS 的「打开→点 X→再双击」测试均通过 |
 | 编辑器图标 | 使用 draw.io webapp 自带官方 `favicon.ico` 作为编辑窗口 `hIcon`、`WM_SETICON` 及 `DrawioOleServer.exe` 的 `/win32icon`，标题栏与任务栏均显示 draw.io 橙色图标 |
 | 界面语言随系统 | WebView2 环境 `Language` 设为 Windows 系统显示语言（`CultureInfo.InstalledUICulture`），编辑器与隐藏预览 URL 追加 `lang=<映射码>`（`zh-CN→zh`、`zh-TW/HK→zh-tw`、`pt-BR→pt-br`、其余取主语言或回退 `en`），加载随包本地语言资源；本机 zh-CN 目视确认中文菜单与侧栏，离线流量实证仍为零外部内容请求 |
+| 编辑器图形修改回流 | 两层验证：① `EditPropagationTests` 在真实 WebView2 draw.io 编辑器中修改标签/样式、新增顶点、删除顶点并触发 embed `save` 动作，确认 OLE XML、真矢量 EMF/WMF 预览更新且 `IOleClientSite.SaveObject`、`IAdviseSink.OnViewChange` 被调用，关闭重开后编辑内容保留；② `test-editor-edit-propagation.ps1` 在 PowerPoint 中真实点击画布、`Ctrl+A`/`Delete`/`Ctrl+S` 并另存 pptx，确认 `ppt/embeddings/oleObject1.bin` 内 XML 与 `ppt/media/image1.emf` 预览同步更新（4412→128 字节）。注意：draw.io embed 模式需显式保存（Ctrl+S / 保存按钮），未保存直接点 X 会丢弃更改 |
 | PowerPoint 插入 | `AddOLEObject` 生成 `ppt/embeddings/oleObject1.bin` 与 `ppt/media/image1.emf`（4412 字节，与矢量 EMF 一致） |
 | PowerPoint 双击与保存回流 | `Activate` 弹出独立编辑器，编辑后 `OnViewChange` + `SaveObject` 触发刷新；保存的 `edited.pptx` 中 `image1.emf` 更新为 5048 字节，目视确认 "Edited in OLE test" |
 | 无服务器查看 | 反注册后仍能打开 `edited.pptx`，嵌入 OLE 形状与 `media/image1.emf` 均存在，显示正常 |

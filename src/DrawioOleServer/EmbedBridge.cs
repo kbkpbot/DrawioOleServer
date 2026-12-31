@@ -24,6 +24,35 @@ namespace DrawioOleServer
                 return origAdd.apply(window, arguments);
             };
             window.__oleHostSend = function(s){ window.postMessage(s, '*'); };
+            // Expose the EditorUi instance for automated end-to-end edit tests; inert in normal use.
+            var __oleHookDone = false;
+            var __oleInstallHook = function(){
+                if (__oleHookDone) return;
+                if (window.EditorUi && EditorUi.prototype && typeof EditorUi.prototype.init == 'function') {
+                    __oleHookDone = true;
+                    var origInit = EditorUi.prototype.init;
+                    EditorUi.prototype.init = function(){
+                        window.__oleEditorUi = this;
+                        return origInit.apply(this, arguments);
+                    };
+                }
+            };
+            window.addEventListener('error', function(e){
+                window.chrome.webview.postMessage(JSON.stringify({event:'jserror', message:String(e.message), lineno:e.lineno}));
+            });
+            window.addEventListener('unhandledrejection', function(e){
+                window.chrome.webview.postMessage(JSON.stringify({event:'jserror', message:'REJECTION:' + String(e.reason)}));
+            });
+            try { var __origConsoleError = console.error;
+                console.error = function(){
+                    window.chrome.webview.postMessage(JSON.stringify({event:'jserror',
+                        message:'CONSOLE:' + Array.prototype.join.call(arguments, ' ')}));
+                    __origConsoleError.apply(console, arguments);
+                };
+            } catch (e4) {}
+            window.addEventListener('DOMContentLoaded', __oleInstallHook, true);
+            window.addEventListener('load', __oleInstallHook, true);
+            setTimeout(__oleInstallHook, 0);
         })();";
 
         readonly CoreWebView2 m_webview;
@@ -103,6 +132,13 @@ namespace DrawioOleServer
             });
         }
 
+        internal string ExecuteScript(string script)
+        {
+            string result = null;
+            Program.RunOnSta(() => { result = Program.WaitPumped(m_webview.ExecuteScriptAsync(script)); });
+            return result;
+        }
+
         public void SetInitialXml(string xml) { m_initialXml = xml; }
 
         public void RequestInitialLoad(string xml)
@@ -138,11 +174,12 @@ namespace DrawioOleServer
             {
                 string json = e.TryGetWebMessageAsString();
                 if (string.IsNullOrEmpty(json) || !json.StartsWith("{")) return;
-                Program.LogWrite("<- editor: " + json.Substring(0, Math.Min(180, json.Length)));
+                Program.LogWrite("<- editor: " + json.Substring(0, Math.Min(600, json.Length)));
                 var dict = m_json.Deserialize<Dictionary<string, object>>(json);
                 object evObj;
                 if (!dict.TryGetValue("event", out evObj)) return;
                 string ev = evObj as string;
+                if (ev == "jserror") { Program.LogWrite("EDITOR JS ERROR: " + json); return; }
                 if (ev == "init") RequestInitialLoad(m_initialXml ?? (m_owner != null ? m_owner.DiagramXml : OleStorage.DefaultDiagramXml));
                 else if (ev == "load") m_loaded.Set();
                 else if (ev == "save")

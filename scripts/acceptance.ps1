@@ -41,6 +41,8 @@ try {
   # DRAWIO_OLE_DIAG=1 and Chromium writes its net-log for content verification.
   Run-Step 'scripts\verify-offline-traffic.ps1'
   Run-Step 'scripts\test-clipboard.ps1'
+  . (Join-Path $root 'scripts\_test-run.ps1')
+  Invoke-TestSuite @('editprop')
   Run-Step 'scripts\test-ppt.ps1'
   Run-Step 'scripts\test-ppt-edit.ps1'
   $sample = Get-ChildItem (Join-Path $root '*.drawio') -ErrorAction SilentlyContinue |
@@ -55,6 +57,7 @@ try {
     Run-Step 'scripts\test-reopen-editor.ps1'
     Run-Step 'scripts\test-reopen-editor-wps.ps1'
     Run-Step 'scripts\test-x-click.ps1'
+    Run-Step 'scripts\test-editor-edit-propagation.ps1'
   }
 
   Write-Host '=== no-server view ==='

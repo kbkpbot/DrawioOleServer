@@ -2,7 +2,7 @@
 
 > 面向接手本项目的智能体。目标是先建立正确的操作边界，再动手改代码。
 > 详细技术原理、踩坑史与决策依据见 `docs/HANDOVER.md`；需求权威来源见 `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md`。
-> 最后更新：2026-12-31，基线提交 `906443a`。
+> 最后更新：2026-12-31，基线提交 `9cfca5a`。
 
 ## 1. 一分钟概览
 
@@ -10,7 +10,7 @@
 
 当前仓库状态：
 
-- HEAD `906443a`（修复离线 CSP 正则后），工作树干净，`git remote -v` 为空（历史上仅 commit、不 push）。
+- HEAD `9cfca5a`，工作树干净，`git remote -v` 为空（历史上仅 commit、不 push）。
 - 最近提交：`aff5275`（首轮审核整改）、`f424a30`（第二轮全面修复与资源/内存泄露加固）、`906443a`（离线 CSP 正则修复 + 离线流量实证 + 验收稳定性加固）。
 - `vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`.workbuddy/` 均在 `.gitignore` 中，由脚本生成或用户放置，**不要提交**。
 - **验证边界**：完整 `scripts/acceptance.ps1` 已通过（`ACCEPTANCE PASS`，含 PowerPoint/WPS 集成、关闭重开、真实点 X、无服务器查看、Chromium net-log 离线流量实证）；`DrawioOleServer.Tests.exe all` 六个套件 `ALL PASS`；`verify-offline.ps1` 通过；`.drawio` 关联备份/恢复实测通过。**Word UI「插入 → 对象 → 双击 → 保存回流」仍需人工验证**。
@@ -21,6 +21,7 @@
 2. `docs/HANDOVER.md` §3（不可破坏的约束）与 §6（已知限制）
 3. `docs/acceptance-notes.md`（验收记录与已知限制）
 4. 代码按依赖顺序：`Program.cs` → `ComInterfaces.cs` → `ClassFactory.cs` → `OleObject.cs` → `OleStorage.cs` → `PersistFile.cs` → `EditorLanguage.cs` → `EditorWindow.cs` → `EmbedBridge.cs` → `PreviewRenderer.cs` → `PreviewConverter.cs`
+5. 编辑回流验证：`tests/EditPropagationTests.cs`（`editprop` 套件）与 `scripts/test-editor-edit-propagation.ps1`
 
 ## 3. 不可破坏的约束（红线）
 
@@ -104,7 +105,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 
 ## 6. 验证基线与待办
 
-已验证（截至 `906443a`）：完整 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（含 PowerPoint/WPS 集成、关闭/重开/真实点 X、无服务器查看）；`DrawioOleServer.Tests.exe all` 六个套件（含 Advise/Clone/Draw/离线白名单/损坏数据/属性转义/viewBox 原点回归）；`verify-offline.ps1`；`verify-offline-traffic.ps1` Chromium net-log 实证零外部内容请求（26 条 URL 中非本地内容 0 条，仅 Edge WebView2 运行时自身配置/SmartScreen 连接）；`.drawio` 备份刷新与反注册恢复；`_test-run.ps1` 正常与失败反向验证；临时 profile 目录从 19 个降至 2 个。
+已验证（最新）：完整 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（含 `EditPropagationTests` 修改/新增/删除图形回流与 PowerPoint 真实键盘删除+保存回流）（含 PowerPoint/WPS 集成、关闭/重开/真实点 X、无服务器查看）；`DrawioOleServer.Tests.exe all` 六个套件（含 Advise/Clone/Draw/离线白名单/损坏数据/属性转义/viewBox 原点回归）；`verify-offline.ps1`；`verify-offline-traffic.ps1` Chromium net-log 实证零外部内容请求（26 条 URL 中非本地内容 0 条，仅 Edge WebView2 运行时自身配置/SmartScreen 连接）；`.drawio` 备份刷新与反注册恢复；`_test-run.ps1` 正常与失败反向验证；临时 profile 目录从 19 个降至 2 个。
 
 待办（按优先级）：
 1. Word UI「插入 → 对象 → 双击 → 保存回流」人工验证（自动化在 `InlineShapes.AddOLEObject` 处挂起，连内置 `Excel.Sheet.12` 也一样，属本机 Word 自动化阻塞，2026-12-31 已再次复核）。
