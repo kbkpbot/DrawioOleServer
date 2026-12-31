@@ -24,10 +24,10 @@ namespace DrawioOleServer
                 return origAdd.apply(window, arguments);
             };
             window.__oleHostSend = function(s){ window.postMessage(s, '*'); };
-            // Expose the EditorUi instance for automated end-to-end edit tests; inert in normal use.
+            // Test hook: expose the EditorUi instance only when diagnostics are enabled.
             var __oleHookDone = false;
             var __oleInstallHook = function(){
-                if (__oleHookDone) return;
+                if (!__OLE_DIAG__ || __oleHookDone) return;
                 if (window.EditorUi && EditorUi.prototype && typeof EditorUi.prototype.init == 'function') {
                     __oleHookDone = true;
                     var origInit = EditorUi.prototype.init;

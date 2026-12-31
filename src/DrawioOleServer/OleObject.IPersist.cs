@@ -28,9 +28,19 @@ namespace DrawioOleServer
                 m_data = data;
                 if (IsValidEmf(m_data.PreviewEmf))
                 {
-                    ApplyLoadedExtent(m_data.ExtentHimetric);
-                    m_emf = m_data.PreviewEmf;
-                    m_wmf = SvgNetPreviewConverter.EmfToWmf(m_emf, Math.Max(1, (int)m_extent.cx * 96 / 2540), Math.Max(1, (int)m_extent.cy * 96 / 2540));
+                    try
+                    {
+                        ApplyLoadedExtent(m_data.ExtentHimetric);
+                        m_emf = m_data.PreviewEmf;
+                        m_wmf = SvgNetPreviewConverter.EmfToWmf(m_emf,
+                            Math.Max(1, (int)m_extent.cx * 96 / 2540),
+                            Math.Max(1, (int)m_extent.cy * 96 / 2540));
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.LogWrite("Cached EMF conversion failed, regenerating via draw.io: " + ex.Message);
+                        RebuildPreview(PreviewRenderer.RenderSvg(m_data.Xml, 15000), null);
+                    }
                 }
                 else RebuildPreview(svg, null);
                 m_dirty = false;

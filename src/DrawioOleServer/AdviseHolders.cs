@@ -13,7 +13,7 @@ namespace DrawioOleServer
         readonly Dictionary<uint, Entry> m_entries = new Dictionary<uint, Entry>();
         uint m_next = 1;
 
-        sealed class Entry { public IAdviseSink Sink; public uint Advf; }
+        sealed class Entry { public IAdviseSink Sink; }
 
         public int Advise(IAdviseSink sink, out uint cookie)
         {
@@ -22,7 +22,7 @@ namespace DrawioOleServer
             lock (m_entries)
             {
                 cookie = m_next++;
-                m_entries[cookie] = new Entry { Sink = sink, Advf = 0 };
+                m_entries[cookie] = new Entry { Sink = sink };
             }
             return Native.S_OK;
         }

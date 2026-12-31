@@ -71,6 +71,7 @@ namespace DrawioOleServer
         static System.Drawing.Icon s_icon;
         static readonly object s_envLock = new object();
         static CoreWebView2Environment s_env;
+        static System.Threading.Tasks.Task<CoreWebView2Environment> s_envTask;
 
         readonly DrawioOleObject m_owner;
         readonly IntPtr m_ownerHwnd;
@@ -106,11 +107,14 @@ namespace DrawioOleServer
                 foreach (EditorWindow w in s_windows.Values) w.DetachResources();
                 s_windows.Clear();
             }
-            foreach (CoreWebView2Controller c in s_pendingClose)
+            lock (s_pendingClose)
             {
-                try { OfflineWebView.Detach(c.CoreWebView2); } catch { }
+                foreach (CoreWebView2Controller c in s_pendingClose)
+                {
+                    try { OfflineWebView.Detach(c.CoreWebView2); } catch { }
+                }
+                s_pendingClose.Clear();
             }
-            lock (s_pendingClose) s_pendingClose.Clear();
             s_env = null;
         }
 
@@ -145,27 +149,31 @@ namespace DrawioOleServer
         {
             get
             {
+                // Never pump Win32 messages while holding s_envLock: a pumped message could
+                // re-enter this getter on the STA thread. Create the task under the lock and
+                // pump only after releasing it.
+                System.Threading.Tasks.Task<CoreWebView2Environment> task;
                 lock (s_envLock)
                 {
-                    if (s_env == null)
+                    if (s_env != null) return s_env;
+                    if (s_envTask == null)
                     {
-                        // Unique per process: COM may start a new server while the previous one is
-                        // still shutting down; WebView2 forbids sharing one user-data folder.
                         string userData = Path.Combine(Path.GetTempPath(),
                             "drawio-ole-server-wv2-" + System.Diagnostics.Process.GetCurrentProcess().Id);
                         Directory.CreateDirectory(userData);
                         var options = new CoreWebView2EnvironmentOptions();
                         options.Language = EditorLanguage.SystemCultureName;
-                        // Optional diagnostics hook for offline verification (off by default).
                         string netlog = Environment.GetEnvironmentVariable("DRAWIO_OLE_DIAG") == "1"
                             ? Environment.GetEnvironmentVariable("DRAWIO_OLE_NETLOG") : null;
                         if (!string.IsNullOrEmpty(netlog))
                             options.AdditionalBrowserArguments =
                                 "--log-net-log=\"" + netlog + "\" --net-log-capture-mode=Default";
-                        s_env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, options));
+                        s_envTask = CoreWebView2Environment.CreateAsync(null, userData, options);
                     }
-                    return s_env;
+                    task = s_envTask;
                 }
+                CoreWebView2Environment env = Program.WaitPumped(task);
+                lock (s_envLock) { s_env = env; s_envTask = null; return env; }
             }
         }
 

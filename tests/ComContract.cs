@@ -134,6 +134,32 @@ static class ComContract
         enVerb.Clone(out verbClone);
         RunTests.Assert(verbClone.Next(2, vbuf, out got) == Native.S_FALSE && got == 1, "EnumOleVerb.Clone preserves index");
         Marshal.FreeHGlobal(vbuf);
+        // ADVF_NODATA data advise delivers TYMED_NULL; ADVF_PRIMEFIRST | ONLYONCE
+        // fires one OnDataChange and removes the connection.
+        var advSink = new TestSink();
+        IntPtr advUnknown = Marshal.GetIUnknownForObject(advSink);
+        uint advCookie;
+        RunTests.Assert(((IDataObject)local).DAdvise(ref nodata,
+            Native.ADVF_NODATA | Native.ADVF_PRIMEFIRST | Native.ADVF_ONLYONCE,
+            advUnknown, out advCookie) == Native.S_OK, "DAdvise accepts ADVF_NODATA");
+        Marshal.Release(advUnknown);
+        RunTests.Assert(advSink.DataChanges == 1 && advSink.NullMedium,
+            "ADVF_PRIMEFIRST|ONLYONCE delivered one TYMED_NULL OnDataChange");
+        RunTests.Assert(((IDataObject)local).DUnadvise(advCookie) != Native.S_OK,
+            "ADVF_ONLYONCE removed connection");
+
+        // View advise with ADVF_PRIMEFIRST|ONLYONCE delivers one OnViewChange then clears.
+        var viewSink = new TestSink();
+        IntPtr viewUnknown = Marshal.GetIUnknownForObject(viewSink);
+        RunTests.Assert(local.SetAdvise(Native.DVASPECT_CONTENT,
+            Native.ADVF_PRIMEFIRST | Native.ADVF_ONLYONCE, viewUnknown) == Native.S_OK,
+            "SetAdvise accepts PRIMEFIRST|ONLYONCE");
+        Marshal.Release(viewUnknown);
+        RunTests.Assert(viewSink.ViewChanges == 1, "ADVF_PRIMEFIRST delivered one OnViewChange");
+        uint va, vf; IntPtr vp;
+        RunTests.Assert(local.GetAdvise(out va, out vf, out vp) == Native.S_OK && vp == IntPtr.Zero,
+            "ADVF_ONLYONCE cleared view advise");
+
         RunTests.Assert(OfflineWebView.IsAllowed("http://drawio.ole.local/index.html"), "Local virtual host allowed");
         RunTests.Assert(!OfflineWebView.IsAllowed("https://fonts.googleapis.com/css?family=Helvetica"), "External font blocked");
         RunTests.Assert(!OfflineWebView.IsAllowed("https://cdn1.iconfinder.com/x.png"), "External image blocked");
@@ -143,8 +169,16 @@ static class ComContract
 
     sealed class TestSink : IAdviseSink
     {
-        public int OnDataChange(ref Native.FORMATETC pFormatetc, ref Native.STGMEDIUM pStgMedium) { return 0; }
-        public int OnViewChange(uint dwAspect, int lindex) { return 0; }
+        public int DataChanges;
+        public int ViewChanges;
+        public bool NullMedium;
+        public int OnDataChange(ref Native.FORMATETC pFormatetc, ref Native.STGMEDIUM pStgMedium)
+        {
+            DataChanges++;
+            NullMedium = pStgMedium.tymed == 0;
+            return 0;
+        }
+        public int OnViewChange(uint dwAspect, int lindex) { ViewChanges++; return 0; }
         public int OnRename(IntPtr pmk) { return 0; }
         public int OnSave() { return 0; }
         public int OnClose() { return 0; }

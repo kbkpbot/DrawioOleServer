@@ -40,9 +40,9 @@ namespace DrawioOleServer
             lock (m_sync)
             {
                 old = m_viewAdviseSink;
-                m_viewAdviseSink = (advf & Native.ADVF_ONLYONCE) == 0 ? sink : null;
-                m_viewAdviseAspect = aspects;
-                m_viewAdviseFlags = advf;
+                m_viewAdviseSink = sink != null && (advf & Native.ADVF_ONLYONCE) == 0 ? sink : null;
+                m_viewAdviseAspect = sink != null ? aspects : 0;
+                m_viewAdviseFlags = sink != null ? advf : 0;
             }
             ReleaseCom(old);
             if (sink != null && (advf & Native.ADVF_PRIMEFIRST) != 0)

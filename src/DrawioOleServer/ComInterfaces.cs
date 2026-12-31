@@ -36,7 +36,6 @@ namespace DrawioOleServer
         public const short CF_METAFILEPICT = 3;
         public const short CF_ENHMETAFILE = 14;
         public const short CF_UNICODETEXT = 13;
-        public const uint WM_CREATE = 0x0001;
         public const uint WM_DESTROY = 0x0002;
         public const uint WM_SIZE = 0x0005;
         public const uint WM_PAINT = 0x000F;

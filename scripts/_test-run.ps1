@@ -56,20 +56,27 @@ function Invoke-TestSuite([string[]]$exeArgs, [int]$timeoutSec = 180) {
   $psi.RedirectStandardOutput = $true
   $psi.RedirectStandardError = $true
   $before = @(Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" | ForEach-Object { $_.ProcessId })
-  $p = [System.Diagnostics.Process]::Start($psi)
-  $stdoutTask = $p.StandardOutput.ReadToEndAsync()
-  $stderrTask = $p.StandardError.ReadToEndAsync()
-  if (-not $p.WaitForExit($timeoutSec * 1000)) {
-    $p.Kill()
-    $p.WaitForExit(5000) | Out-Null
-    Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" |
-      Where-Object { $before -notcontains $_.ProcessId -and $_.ExecutablePath -like "$root\out\*" } |
-      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    throw "Test timeout after ${timeoutSec}s: $($exeArgs -join ' ')"
+  $oldDiag = $env:DRAWIO_OLE_DIAG
+  $env:DRAWIO_OLE_DIAG = '1' # enables __oleEditorUi test hook and JS error forwarding
+  try {
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $stdoutTask = $p.StandardOutput.ReadToEndAsync()
+    $stderrTask = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit($timeoutSec * 1000)) {
+      $p.Kill()
+      $p.WaitForExit(5000) | Out-Null
+      Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" |
+        Where-Object { $before -notcontains $_.ProcessId -and $_.ExecutablePath -like "$root\out\*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+      throw "Test timeout after ${timeoutSec}s: $($exeArgs -join ' ')"
+    }
+    $stdout = $stdoutTask.GetAwaiter().GetResult()
+    $stderr = $stderrTask.GetAwaiter().GetResult()
+    $p.WaitForExit()
+  } finally {
+    if ($null -eq $oldDiag) { Remove-Item Env:DRAWIO_OLE_DIAG -ErrorAction SilentlyContinue }
+    else { $env:DRAWIO_OLE_DIAG = $oldDiag }
   }
-  $stdout = $stdoutTask.GetAwaiter().GetResult()
-  $stderr = $stderrTask.GetAwaiter().GetResult()
-  $p.WaitForExit()
   [IO.File]::WriteAllText($outLog, $stdout)
   [IO.File]::WriteAllText($errLog, $stderr)
   Write-Output $stdout

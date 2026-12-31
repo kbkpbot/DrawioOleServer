@@ -63,7 +63,7 @@ namespace DrawioOleServer
 
         public int EnumVerbs(out IEnumOLEVERB ppEnumOleVerb) { ppEnumOleVerb = new EnumOleVerbImpl(); return Native.S_OK; }
         public int Update() { return Native.S_OK; }
-        public int IsUpToDate() { return m_dirty ? Native.S_FALSE : Native.S_OK; }
+        public int IsUpToDate() { lock (m_sync) return m_dirty ? Native.S_FALSE : Native.S_OK; }
         public int GetUserClassID(out Guid pClsid) { pClsid = Program.CLSID; return Native.S_OK; }
         public int GetUserType(uint dwFormOfType, out IntPtr pszUserType)
         {
