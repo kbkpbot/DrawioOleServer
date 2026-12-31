@@ -139,7 +139,7 @@ Invoke-TestSuite @('all')
 - 关键提交：`977f3bd`（隐藏渲染）、`58bf5f8`（预览图层/圆角/图标/关闭）、`bb65ee0`（静态 WndProc/延迟退出/独立 profile/owned 窗口）、`17e40a2`（基于活动时间的空闲退出）、`8372747`（首版智能体交接文档）、`aff5275`（首轮审核整改）、`f424a30`（第二轮全面修复与资源/内存泄露加固）。
 - 2026-12-31 审核整改：周期空闲退出定时器、`RunOnSta` 句柄竞态、`.drawio` 关联备份恢复、离线 URL 置空与依赖哈希、日志与验收可信度、COM `Advise`/`Clone`/`Draw` 规范、MIT 许可全文、WebView2 Controller 排空与无弹窗错误处理；已完成编译与 `DrawioOleServer.Tests.exe all` 全套件（`ALL PASS`），全量 Office/WPS 验收与 Word 人工验证仍待执行。
 - 2026-12-31 第二轮审核整改（`aff5275` 之后）：WebView2 出网白名单与严格 CSP、WebView2 user-data 目录清理、`build.ps1` 每次同步 `out/webapp`、编辑器创建期锁与同步 `WM_CLOSE`、`Ensure`/`Open` 失败路径清理、`register.ps1` 关联备份刷新、COM 引用与 GDI/HGLOBAL 异常释放、跨进程日志 Mutex、`OleStorage` 损坏 ticks 校验、`XmlToSvg` 属性转义与 viewBox 原点保留、回归测试补齐；全套件 `ALL PASS`，`verify-offline.ps1` 通过，反注册关联刷新与恢复验证通过。
-- 2026-12-31 编辑器关闭保护：`EditorWindow.InstanceWndProc` 拦截 `WM_CLOSE`，通过 `EmbedBridge` 注入的闭包钩子 `__oleQueryModified` **异步**（`ExecuteScriptAsync`，不在 `WM_CLOSE` 中泵消息以免与容器产生跨套间死锁）查询 `editor.modified`；已修改时弹「是/否/取消」确认框，「是」调用 `__oleSaveAndExit` 走既有保存回流再延迟关闭，「否」丢弃修改，「取消」保持编辑器打开；未修改时立即关闭。`scripts/test-close-prompt.ps1` 覆盖三种选择并纳入验收；全套件 `ALL PASS`、`ACCEPTANCE PASS`。
+- 2026-12-31 编辑器关闭保护：`EditorWindow.InstanceWndProc` 拦截 `WM_CLOSE`，通过 `EmbedBridge` 注入的闭包钩子 `__oleQueryModified` **异步**（`ExecuteScriptAsync`，不在 `WM_CLOSE` 中泵消息以免与容器产生跨套间死锁）查询 `editor.modified`；已修改时按系统语言弹「是/否/取消」确认框（`EditorLanguage.ClosePrompt()` 精确覆盖 32 种主要语言，其余回退英文，按钮由 Windows 本地化），「是」调用 `__oleSaveAndExit` 走既有保存回流再延迟关闭，「否」丢弃修改，「取消」保持编辑器打开；未修改时立即关闭。`scripts/test-close-prompt.ps1` 覆盖三种选择并纳入验收；全套件 `ALL PASS`、`ACCEPTANCE PASS`。
 
 ## 6. 已知限制与待办
 

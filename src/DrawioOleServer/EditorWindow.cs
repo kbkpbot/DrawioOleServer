@@ -422,10 +422,7 @@ namespace DrawioOleServer
                     m_closePromptPending = false;
                     if (m_closeQueryTimer != null) { m_closeQueryTimer.Dispose(); m_closeQueryTimer = null; }
                     if (!modified) { ForceCloseWindow(hWnd); return; }
-                    bool zh = EditorLanguage.SystemCultureName.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-                    string text = zh
-                        ? "\u56FE\u5F62\u5DF2\u4FEE\u6539\uFF0C\u662F\u5426\u4FDD\u5B58\u66F4\u6539\uFF1F"
-                        : "The diagram has been modified. Do you want to save your changes?";
+                    string text = EditorLanguage.ClosePrompt();
                     int answer = Native.MessageBox(hWnd, text, "Draw.io Diagram",
                         Native.MB_YESNOCANCEL | Native.MB_ICONQUESTION);
                     if (answer == Native.IDYES)

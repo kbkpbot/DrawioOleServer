@@ -82,6 +82,17 @@ static class EditorTests
         RunTests.Assert(EditorLanguage.Resolve("") == "en", "empty culture falls back to en");
         Console.WriteLine("  OK editor language mapping (system=" + EditorLanguage.SystemCultureName +
             " -> " + EditorLanguage.ResolveSystem() + ")");
+        RunTests.Assert(EditorLanguage.ClosePrompt("zh-CN").Contains("\u56FE\u5F62\u5DF2\u4FEE\u6539"),
+            "zh-CN close prompt is localized");
+        RunTests.Assert(EditorLanguage.ClosePrompt("zh-TW").Contains("\u5716\u5F62\u5DF2\u4FEE\u6539"),
+            "zh-TW close prompt is localized");
+        RunTests.Assert(EditorLanguage.ClosePrompt("de-DE").StartsWith("Das Diagramm"),
+            "de-DE close prompt is localized");
+        RunTests.Assert(EditorLanguage.ClosePrompt("ja-JP").StartsWith("\u56F3\u304C\u5909\u66F4"),
+            "ja-JP close prompt is localized");
+        RunTests.Assert(EditorLanguage.ClosePrompt("xx-YY") == EditorLanguage.ClosePrompt("en-US"),
+            "unsupported locale falls back to English close prompt");
+        Console.WriteLine("  OK close prompt localization");
 
         // Canvas auto-sizing from draw.io content bounds and aspect-preserving rendering.
         Native.SIZE natural = EditorCanvas.ExtentFromBoundsPx(740, 644);
