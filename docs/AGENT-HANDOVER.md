@@ -2,7 +2,7 @@
 
 > 面向接手本项目的智能体。目标是先建立正确的操作边界，再动手改代码。
 > 详细技术原理、踩坑史与决策依据见 `docs/HANDOVER.md`；需求权威来源见 `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md`。
-> 最后更新：2026-12-31，基线提交 `f424a30`。
+> 最后更新：2026-12-31，基线提交 `906443a`。
 
 ## 1. 一分钟概览
 
@@ -10,10 +10,10 @@
 
 当前仓库状态：
 
-- HEAD `f424a30`，工作树干净，`git remote -v` 为空（历史上仅 commit、不 push）。
-- 最近两次提交：`aff5275`（首轮审核整改）、`f424a30`（第二轮全面修复与资源/内存泄露加固）。
+- HEAD `906443a`（修复离线 CSP 正则后），工作树干净，`git remote -v` 为空（历史上仅 commit、不 push）。
+- 最近提交：`aff5275`（首轮审核整改）、`f424a30`（第二轮全面修复与资源/内存泄露加固）、`906443a`（离线 CSP 正则修复 + 离线流量实证 + 验收稳定性加固）。
 - `vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`.workbuddy/` 均在 `.gitignore` 中，由脚本生成或用户放置，**不要提交**。
-- **验证边界**：`build.ps1 -Target All` 通过；`DrawioOleServer.Tests.exe all` 六个套件 `ALL PASS`；`verify-offline.ps1` 通过；`.drawio` 关联备份/恢复实测通过。整改后的**完整 `scripts/acceptance.ps1`（PowerPoint/WPS 集成）、Word UI 人工验证、真实抓包验证尚未执行**。
+- **验证边界**：完整 `scripts/acceptance.ps1` 已通过（`ACCEPTANCE PASS`，含 PowerPoint/WPS 集成、关闭重开、真实点 X、无服务器查看、Chromium net-log 离线流量实证）；`DrawioOleServer.Tests.exe all` 六个套件 `ALL PASS`；`verify-offline.ps1` 通过；`.drawio` 关联备份/恢复实测通过。**Word UI「插入 → 对象 → 双击 → 保存回流」仍需人工验证**。
 
 ## 2. 接手后的阅读顺序
 
@@ -72,6 +72,7 @@
 | `verify-registry.ps1` | 只读校验 13 项键值 | 安全 |
 | `install.ps1` / `-Uninstall` | 安装到 `%LOCALAPPDATA%\DrawioOleServer`，复用 `register.ps1` | 卸载会精确恢复 `.drawio` 原关联 |
 | `_test-run.ps1` | 运行测试，超时强杀 Tests.exe 与新服务器进程 | 需先 `. scripts\_test-run.ps1` 再 `Invoke-TestSuite @('all')` |
+| `verify-offline-traffic.ps1` | 启动 PowerPoint 完成插入/激活/保存，采样 WebView2 TCP 并解析 Chromium net-log；临时设置 `DRAWIO_OLE_DIAG=1`/`DRAWIO_OLE_NETLOG` | 需无残留 PowerPoint 自动化实例，否则 net-log 不生成；全量验收中安排在所有 Office 步骤之前 |
 | `test-*.ps1` / `acceptance.ps1` | 启动 Office/WPS、修改注册表、创建/删除 `*.pptx` | `acceptance.ps1` 用 `try/finally` 恢复验收前注册状态，并先清空服务端日志 |
 
 ## 5. 常用命令
@@ -92,6 +93,9 @@ Invoke-TestSuite @('all')
 . .\scripts\_test-run.ps1
 Invoke-TestSuite @('realfile', 'E:\path\to\diagram.drawio')
 
+# 离线流量实证（Chromium net-log + WebView2 进程 TCP 采样；需先关闭已有 PowerPoint 窗口实例）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-offline-traffic.ps1
+
 # 全量验收（会启动 PowerPoint/WPS，改注册表；结束后自动恢复注册状态）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 ```
@@ -100,12 +104,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 
 ## 6. 验证基线与待办
 
-已验证（截至 `f424a30`）：`build.ps1 -Target All`；`DrawioOleServer.Tests.exe all` 六个套件（含 Advise/Clone/Draw/离线白名单/损坏数据/属性转义/viewBox 原点回归）；`verify-offline.ps1`；`.drawio` 备份刷新与反注册恢复；`_test-run.ps1` 正常与失败反向验证；临时 profile 目录从 19 个降至 2 个。
+已验证（截至 `906443a`）：完整 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（含 PowerPoint/WPS 集成、关闭/重开/真实点 X、无服务器查看）；`DrawioOleServer.Tests.exe all` 六个套件（含 Advise/Clone/Draw/离线白名单/损坏数据/属性转义/viewBox 原点回归）；`verify-offline.ps1`；`verify-offline-traffic.ps1` Chromium net-log 实证零外部内容请求（26 条 URL 中非本地内容 0 条，仅 Edge WebView2 运行时自身配置/SmartScreen 连接）；`.drawio` 备份刷新与反注册恢复；`_test-run.ps1` 正常与失败反向验证；临时 profile 目录从 19 个降至 2 个。
 
 待办（按优先级）：
-1. 修改后完整 `scripts/acceptance.ps1`（PowerPoint/WPS 集成）与 Word UI「插入 → 对象 → 双击 → 保存回流」人工验证。
-2. 真实网络抓包确认零外联（三层防线已就位，但未做实证）。
-3. 已知限制：WPS 对文件名含多个 `.` 的 `.drawio` 有解析缺陷（用 `scripts/_sample.ps1` 选单文件名点号样本规避）；WMF 回退不保留 EMF+ 专有记录；仅 x64，无 MSI/签名；`PreviewTests` 未校验字形记录、初始 Bounds 用外窗尺寸。
+1. Word UI「插入 → 对象 → 双击 → 保存回流」人工验证（自动化在 `InlineShapes.AddOLEObject` 处挂起，连内置 `Excel.Sheet.12` 也一样，属本机 Word 自动化阻塞，2026-12-31 已再次复核）。
+2. 已知限制：WPS 对文件名含多个 `.` 的 `.drawio` 有解析缺陷（用 `scripts/_sample.ps1` 选单文件名点号样本规避）；WMF 回退不保留 EMF+ 专有记录；仅 x64，无 MSI/签名；`PreviewTests` 未校验字形记录、初始 Bounds 用外窗尺寸。
 
 ## 7. 故障排查入口
 

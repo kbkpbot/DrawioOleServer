@@ -16,7 +16,8 @@ public class WinClose {
   }
 }
 '@
-$ppt = New-Object -ComObject PowerPoint.Application
+. (Join-Path $PSScriptRoot '_test-run.ps1')
+$ppt = New-PowerPointApplication
 $hwnd = [IntPtr]::Zero
 try {
   $pres = $ppt.Presentations.Add(-1)
@@ -37,5 +38,5 @@ try {
     Write-Host "After WM_CLOSE IsWindow=$([WinClose]::IsWindow($hwnd))"
   }
   if ([WinClose]::IsWindow($hwnd)) { throw 'Editor window did not close on SC_CLOSE/WM_CLOSE' }
-  $pres.Close()
+  try { $pres.Close() } catch { }
 } finally { $ppt.Quit() }

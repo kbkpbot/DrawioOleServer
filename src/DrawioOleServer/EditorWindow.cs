@@ -151,7 +151,17 @@ namespace DrawioOleServer
                     string userData = Path.Combine(Path.GetTempPath(),
                         "drawio-ole-server-wv2-" + System.Diagnostics.Process.GetCurrentProcess().Id);
                     Directory.CreateDirectory(userData);
-                    s_env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, null));
+                    // Optional diagnostics hook for offline verification (off by default).
+                    CoreWebView2EnvironmentOptions options = null;
+                    string netlog = Environment.GetEnvironmentVariable("DRAWIO_OLE_DIAG") == "1"
+                        ? Environment.GetEnvironmentVariable("DRAWIO_OLE_NETLOG") : null;
+                    if (!string.IsNullOrEmpty(netlog))
+                    {
+                        options = new CoreWebView2EnvironmentOptions();
+                        options.AdditionalBrowserArguments =
+                            "--log-net-log=\"" + netlog + "\" --net-log-capture-mode=Default";
+                    }
+                    s_env = Program.WaitPumped(CoreWebView2Environment.CreateAsync(null, userData, options));
                 }
                 return s_env;
             }

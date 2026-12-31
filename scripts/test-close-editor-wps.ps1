@@ -37,5 +37,5 @@ try {
   for ($i = 0; $i -lt 50 -and [WinCloseW]::IsWindow($hwnd); $i++) { Start-Sleep -Milliseconds 200 }
   Write-Host "After SC_CLOSE IsWindow=$([WinCloseW]::IsWindow($hwnd))"
   if ([WinCloseW]::IsWindow($hwnd)) { throw 'WPS editor window did not close on SC_CLOSE' }
-  $pres.Close()
+  try { $pres.Close() } catch { }
 } finally { $wpp.Quit() }

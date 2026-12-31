@@ -16,14 +16,17 @@ public class ReopenW {
   }
 }
 '@
-$ppt = New-Object -ComObject PowerPoint.Application
+. (Join-Path $PSScriptRoot '_test-run.ps1')
+$ppt = New-PowerPointApplication
 try {
   $pres = $ppt.Presentations.Add(-1)
   $slide = $pres.Slides.Add(1, 1)
   $shape = $slide.Shapes.AddOLEObject(80, 80, 600, 360, 'DrawioOle.Document', '', 0, 0)
   Start-Sleep -Seconds 2
   Write-Host "1st Activate..."
-  $shape.OLEFormat.Activate()
+  $ole = $shape.OLEFormat
+  if ($ole -eq $null) { $ole = $slide.Shapes.Item(1).OLEFormat }
+  $ole.Activate()
   Start-Sleep -Seconds 4
   $h1 = [ReopenW]::Find()
   Write-Host "1st HWND=$h1 pid(s)=$((Get-Process DrawioOleServer -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
@@ -40,5 +43,5 @@ try {
   $h2 = [ReopenW]::Find()
   Write-Host "2nd HWND=$h2 pid(s)=$((Get-Process DrawioOleServer -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
   if ($h2 -eq [IntPtr]::Zero) { throw "Second editor did not open ($activateErr)" }
-  $pres.Close()
+  try { $pres.Close() } catch { }
 } finally { $ppt.Quit() }

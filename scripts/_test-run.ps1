@@ -1,3 +1,14 @@
+function New-PowerPointApplication {
+  # COM/Office cold-start occasionally returns RPC_E_SERVERCALL_RETRYLATER (0x800706BA).
+  $app = $null
+  for ($i = 0; $i -lt 5 -and -not $app; $i++) {
+    try { $app = New-Object -ComObject PowerPoint.Application }
+    catch { Start-Sleep -Seconds 2 }
+  }
+  if (-not $app) { throw 'PowerPoint COM unavailable' }
+  return $app
+}
+
 function Invoke-TestSuite([string[]]$exeArgs, [int]$timeoutSec = 180) {
   $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
   $exe = Join-Path $root 'out\DrawioOleServer.Tests.exe'

@@ -6,14 +6,29 @@ $wasRegistered = Test-Path $clsidKey
 Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" |
   Where-Object { $_.ExecutablePath -like "$root\out\*" } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# Headless Office hosts left by earlier automation would not inherit DRAWIO_OLE_DIAG=1.
+Get-Process POWERPNT, wpp -ErrorAction SilentlyContinue |
+  Where-Object { $_.MainWindowTitle -eq '' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 $logFile = Join-Path (Join-Path $env:LOCALAPPDATA 'DrawioOleServer') 'drawio-ole-server.log'
 if (Test-Path $logFile) { Remove-Item $logFile -Force -ErrorAction SilentlyContinue }
 
+$transientCom = 'Object does not exist|RPC |0x800706BA|InvokeMethodOnNull|Null .*expression|PowerPoint COM unavailable'
 function Run-Step([string]$rel) {
   Write-Host "=== $rel ==="
-  $global:LASTEXITCODE = 0
-  & (Join-Path $root $rel)
-  if ($LASTEXITCODE -ne 0) { throw "FAIL $rel (exit $LASTEXITCODE)" }
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    $global:LASTEXITCODE = 0
+    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $rel) 2>&1
+    $out | ForEach-Object { Write-Host $_ }
+    $code = $LASTEXITCODE
+    if ($code -eq 0) { return }
+    if ($attempt -lt 3 -and (($out -join "`n") -match $transientCom)) {
+      Write-Host "RETRY $rel (attempt $($attempt + 1)) after transient Office COM error"
+      Start-Sleep -Seconds 2
+      continue
+    }
+    throw "FAIL $rel (exit $code)"
+  }
 }
 
 try {
@@ -22,6 +37,9 @@ try {
   Run-Step 'scripts\verify-offline.ps1'
   Run-Step 'scripts\register.ps1'
   Run-Step 'scripts\verify-registry.ps1'
+  # Run before any other Office automation so the COM-launched server inherits
+  # DRAWIO_OLE_DIAG=1 and Chromium writes its net-log for content verification.
+  Run-Step 'scripts\verify-offline-traffic.ps1'
   Run-Step 'scripts\test-clipboard.ps1'
   Run-Step 'scripts\test-ppt.ps1'
   Run-Step 'scripts\test-ppt-edit.ps1'

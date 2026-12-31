@@ -7,7 +7,8 @@ $out = Join-Path $root 'out'
 $target = Join-Path $out 'realfile.pptx'
 Remove-Item $target -ErrorAction SilentlyContinue
 Write-Host "Testing file: $File"
-$ppt = New-Object -ComObject PowerPoint.Application
+. (Join-Path $PSScriptRoot '_test-run.ps1')
+$ppt = New-PowerPointApplication
 try {
   $pres = $ppt.Presentations.Add(-1)
   $slide = $pres.Slides.Add(1, 1)

@@ -41,7 +41,9 @@
 - 已验证：`build.ps1 -Target All` 编译通过；`DrawioOleServer.Tests.exe all`（6 个套件）在超时保护下 `ALL PASS`；`register.ps1 -Unregister` 按备份恢复 `.drawio` 模拟原关联并还原最终状态。
 - 第二轮审核整改（`aff5275` 之后）：WebView2 `WebResourceRequested` 出网白名单 + `index.html` 严格 CSP；WebView2 user-data 目录清理；`build.ps1` 每次同步 `out/webapp`；编辑器创建期 `AddLock` 与同步 `WM_CLOSE`；失败路径 Controller/事件/等待事件清理；`register.ps1` 关联备份刷新；COM 引用、GDI/HGLOBAL 异常释放、跨进程日志 Mutex；`OleStorage` 损坏 ticks 校验、`XmlToSvg` 属性转义与 viewBox 原点保留；新增 Advise/Clone/Draw/离线白名单/损坏数据/转义回归测试。
 - 已验证：`build.ps1 -Target All` 编译通过；全套件 `ALL PASS`；`verify-offline.ps1` 通过；`.drawio` 备份刷新与反注册恢复验证通过；`%TEMP%\drawio-ole-server-wv2-*` 由 19 个降至 2 个（其中 1 个为当前存活进程，另 1 个待下次启动重试清理）。
-- 待执行：修改后完整 `scripts/acceptance.ps1`（含 PowerPoint/WPS 集成）与 Word UI 人工验证；离线抓包验证建议人工补做。
+- 2026-12-31 接手复核：修复 `setup-dependencies.ps1` CSP 替换正则未覆盖 `frame-src 'none';` 导致的验收中断；整改后的完整 `scripts/acceptance.ps1` 已执行并通过（`ACCEPTANCE PASS`）。
+- 离线实证（`scripts/verify-offline-traffic.ps1`，已纳入全量验收）：通过 `DRAWIO_OLE_DIAG=1` + `DRAWIO_OLE_NETLOG` 启用 Chromium net-log，在 PowerPoint 插入真实文件 → 激活编辑器 → 保存回流的完整周期中采样 WebView2 进程 TCP 连接并解析 net-log。26 条 URL 记录中**非本地内容请求为 0**，服务器日志无 `BLOCKED external request`；仅有 1–3 条 Edge WebView2 运行时自身的后台配置/SmartScreen 连接（`config.edge.skype.com`、`*.smartscreen.microsoft.com`），与嵌入图形内容无关。
+- Word 自动化再次复核：Word 16.0 COM 可创建文档，但 `InlineShapes.AddOLEObject` 插入内置 `Excel.Sheet.12` 同样在 60 秒内挂起且无可见对话框，确认属本机 Word 自动化阻塞，需人工在 Word UI 中验证。
 
 ## 已知限制与待人工确认
 

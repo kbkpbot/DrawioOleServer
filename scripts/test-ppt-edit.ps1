@@ -6,7 +6,8 @@ Remove-Item $target -ErrorAction SilentlyContinue
 $log = Join-Path (Join-Path $env:LOCALAPPDATA 'DrawioOleServer') 'drawio-ole-server.log'
 $logStart = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
 
-$ppt = New-Object -ComObject PowerPoint.Application
+. (Join-Path $PSScriptRoot '_test-run.ps1')
+$ppt = New-PowerPointApplication
 $serverPids = @()
 try {
   $pres = $ppt.Presentations.Add(-1)
@@ -18,7 +19,7 @@ try {
   Start-Sleep -Seconds 8
   $serverPids = @(Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" | ForEach-Object { "[$($_.ProcessId):" })
   $pres.SaveAs($target, 24)
-  $pres.Close()
+  try { $pres.Close() } catch { }
 } finally { $ppt.Quit() }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem

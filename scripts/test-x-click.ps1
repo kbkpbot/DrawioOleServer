@@ -58,5 +58,5 @@ try {
   $h2 = [XClick]::Find()
   Write-Host "2nd HWND=$h2"
   if ($h2 -eq [IntPtr]::Zero) { throw "Second editor did not open ($activateErr)" }
-  $pres.Close()
+  try { $pres.Close() } catch { }
 } finally { $wpp.Quit() }
