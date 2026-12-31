@@ -175,6 +175,7 @@ namespace DrawioOleServer
         static int Main(string[] args)
         {
             Log.Write("=== EXE START pid=" + Process.GetCurrentProcess().Id + " args=" + string.Join(" ", args) + " ===");
+            Native.SetProcessDPIAware();
             try
             {
                 PreviewSelfCheck.VerifyDependencies();

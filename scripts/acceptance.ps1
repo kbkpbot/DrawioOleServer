@@ -4,12 +4,12 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $clsidKey = 'HKCU:\Software\Classes\CLSID\{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}'
 $wasRegistered = Test-Path $clsidKey
 Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" |
-  Where-Object { $_.ExecutablePath -like "$root\out\*" } |
+  Where-Object { $_.ProcessId -and $_.ExecutablePath -like "$root\out\*" } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 # Headless Office hosts left by earlier automation would not inherit DRAWIO_OLE_DIAG=1.
 Get-Process POWERPNT, wpp -ErrorAction SilentlyContinue |
-  Where-Object { $_.MainWindowTitle -eq '' } |
-  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Where-Object { $_.Id -and $_.MainWindowTitle -eq '' } |
+  ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
 $logFile = Join-Path (Join-Path $env:LOCALAPPDATA 'DrawioOleServer') 'drawio-ole-server.log'
 if (Test-Path $logFile) { Remove-Item $logFile -Force -ErrorAction SilentlyContinue }
 
