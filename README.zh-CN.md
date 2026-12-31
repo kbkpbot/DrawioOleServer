@@ -4,6 +4,16 @@
 
 一个 Windows 进程外 OLE 本地服务器，让 draw.io 图形像 Visio 对象一样嵌入 Word、PowerPoint 和 WPS：未激活时显示缓存的**真矢量 EMF/WMF 预览**，双击弹出**独立、完全离线的 draw.io 编辑器**，保存后把 XML 与刷新后的预览回流到 OLE 复合文档。
 
+## 效果演示
+
+**PowerPoint 中嵌入的矢量预览** — 任意缩放均清晰，无需外部看图工具：
+
+![PowerPoint 中嵌入的 draw.io OLE 对象](docs/images/01-ole-preview-in-powerpoint.png)
+
+**双击弹出离线 draw.io 编辑器** — 独立窗口、官方 draw.io 图标，界面语言跟随系统（图示为简体中文）：
+
+![从 OLE 对象打开的离线 draw.io 编辑器](docs/images/02-offline-editor.png)
+
 ## 主要特性
 
 - **自包含嵌入对象** — 图形 XML、矢量预览与编辑器资源随文档一起保存；即使未安装本服务器，已保存的文档仍可正常查看。

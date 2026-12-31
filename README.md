@@ -4,6 +4,16 @@
 
 An out-of-process Windows OLE local server that embeds draw.io diagrams into Word, PowerPoint and WPS like Visio objects. An inactive object displays a cached **true-vector EMF/WMF preview**; double-clicking opens an **independent, fully offline draw.io editor**, and saving writes the XML and refreshed preview back into the OLE compound document.
 
+## Screenshots
+
+**Embedded vector preview in PowerPoint** — crisp at any zoom, no external viewer needed:
+
+![Draw.io OLE object embedded in PowerPoint](docs/images/01-ole-preview-in-powerpoint.png)
+
+**Double-click opens the offline draw.io editor** — independent window, official draw.io icon and system-language UI (zh-CN shown):
+
+![Offline draw.io editor opened from the OLE object](docs/images/02-offline-editor.png)
+
 ## Features
 
 - **Self-contained OLE object** — XML, vector preview and editor assets travel inside the document; saved files remain viewable even if the server is not installed.
