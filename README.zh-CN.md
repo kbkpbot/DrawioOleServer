@@ -61,6 +61,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 
 `register.ps1` 在注册前备份已有的 `.drawio` 文件关联，卸载时原样恢复。
 
+**关于「插入 → 对象 → 新建」列表**：每用户（HKCU）注册即可使用「由文件创建」和 COM ProgID 自动化，但 Office 的「插入对象」列表框只枚举 `HKLM\SOFTWARE\Classes\CLSID`。若希望列表中出现 **Draw.io Diagram**，请以管理员身份执行机器级安装：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine
+```
+
 ## 架构
 
 | 组件 | 职责 |

@@ -31,6 +31,7 @@ namespace DrawioOleServer
         public const uint OLEMISC_CANTLINKINSIDE = 0x10;
         public const uint OLEMISC_SIMPLEFRAME = 0x20000;
         public const uint OLEMISC_SETCLIENTSITEFIRST = 0x40000;
+        public const uint OLEMISC_INSERTABLE = 0x80000;
         public const uint DVASPECT_CONTENT = 1;
         public const uint TYMED_HGLOBAL = 1;
         public const uint TYMED_MFPICT = 32;

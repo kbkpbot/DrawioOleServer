@@ -145,7 +145,7 @@ Invoke-TestSuite @('all')
 
 ## 6. 已知限制与待办
 
-1. **Word 激活/编辑未通过**：含本对象 OLE 二进制与 EMF 缓存的 `.docx` 可在 Word 中正常打开并显示清晰矢量预览（已实测）；但 Word 的 `InlineShapes.AddOLEObject` 与 `OLEFormat.Activate()` 均报「用于创建此对象的程序是 DrawioOle……尚未安装或无响应」。服务端日志显示 `CoRegisterClassObject=0`、`IOleObject.Advise`、`IDataObject.GetData(CF_ENHMETAFILE)`、`DAdvise` 均成功，但 Word 随后循环重试 `IClassFactory::CreateInstance` 约 50 次并超时，始终不调用 `DoVerb`；内置 `Excel.Sheet` 插入在同一环境可成功。推断是 .NET COM 可访问包装（CCW）默认敏捷/自由线程，OLE 调用运行在 MTA RPC 线程而非 STA，未满足 Word 对 OLE 本地服务器 STA 套间亲和的激活握手要求。彻底修复需让 COM 对象严格 STA 亲和（自定义 `IMarshal` 或原生 STA 代理，并在跨套间回调时保持消息泵），属于较大架构改造；当前 PowerPoint/WPS 全流程可用。
+1. **Word 激活/编辑未通过**：含本对象 OLE 二进制与 EMF 缓存的 `.docx` 可在 Word 中正常打开并显示清晰矢量预览（已实测）；但 Word 的 `InlineShapes.AddOLEObject` 与 `OLEFormat.Activate()` 均报「用于创建此对象的程序是 DrawioOle……尚未安装或无响应」。服务端日志显示 `CoRegisterClassObject=0`、`IOleObject.Advise`、`IDataObject.GetData(CF_ENHMETAFILE)`、`DAdvise` 均成功，但 Word 随后循环重试 `IClassFactory::CreateInstance` 约 50 次并超时，始终不调用 `DoVerb`；内置 `Excel.Sheet` 插入在同一环境可成功。推断是 .NET COM 可访问包装（CCW）默认敏捷/自由线程，OLE 调用运行在 MTA RPC 线程而非 STA，未满足 Word 对 OLE 本地服务器 STA 套间亲和的激活握手要求。彻底修复需让 COM 对象严格 STA 亲和（自定义 `IMarshal` 或原生 STA 代理，并在跨套间回调时保持消息泵），属于较大架构改造；当前 PowerPoint/WPS 全流程可用。另：Office「插入 → 对象 → 新建」列表框只枚举 `HKLM\SOFTWARE\Classes\CLSID`，默认每用户（HKCU）注册不会出现在此列表；需以管理员执行 `scripts\install.ps1 -Machine` 注册（已补齐 `AuxUserType`、`DefaultExtension`、`Implemented Categories` 与 `OLEMISC_INSERTABLE`），而「由文件创建」与 COM ProgID 在 HKCU 下即可用。
 2. **WMF 回退保真**：`CF_METAFILEPICT` 由 EMF GDI 记录重放生成，EMF+ 专有记录不进入 WMF；复杂渐变/阴影在旧版 WMF 消费者中可能简化。真矢量 EMF (`CF_ENHMETAFILE`) 不受影响。
 3. **32 位 Office**：目前仅 x64；如需支持需增编 x86 并按 Office 位数安装。
 4. **安装包与签名**：目前是脚本部署，无 MSI/签名；如需企业分发需补。

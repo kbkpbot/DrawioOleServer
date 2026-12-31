@@ -61,6 +61,12 @@ To create a release ZIP locally: `powershell -NoProfile -ExecutionPolicy Bypass 
 
 `register.ps1` backs up the existing `.drawio` file association before registering and restores it exactly on uninstall.
 
+**Note on the "Insert Object → Create New" list**: per-user (HKCU) registration enables **Create from file** and COM ProgID automation, but Office's *Insert Object* list box enumerates `HKLM\SOFTWARE\Classes\CLSID` only. To make **Draw.io Diagram** appear in that list, run a machine-wide install as Administrator:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine
+```
+
 ## Architecture
 
 | Component | Responsibility |

@@ -107,8 +107,9 @@ namespace DrawioOleServer
         }
         public int GetMiscStatus(uint dwAspect, out uint pdwStatus)
         {
-            // Keep in sync with MiscStatus\1 in scripts/register.ps1 (131089).
-            pdwStatus = Native.OLEMISC_SIMPLEFRAME | Native.OLEMISC_CANTLINKINSIDE | Native.OLEMISC_RECOMPOSEONRESIZE;
+            // Keep in sync with MiscStatus\1 in scripts/register.ps1 (655377).
+            pdwStatus = Native.OLEMISC_INSERTABLE | Native.OLEMISC_SIMPLEFRAME |
+                Native.OLEMISC_CANTLINKINSIDE | Native.OLEMISC_RECOMPOSEONRESIZE;
             return Native.S_OK;
         }
         public int SetColorScheme(IntPtr pLogpal) { return Native.S_OK; }

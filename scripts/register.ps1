@@ -93,8 +93,13 @@ if ($Unregister) {
   Set-Reg "CLSID\$clsid\InprocHandler32" '(default)' 'ole32.dll'
   Set-Reg "CLSID\$clsid\ProgID" '(default)' 'DrawioOle.Document'
   Set-Reg "CLSID\$clsid\Insertable" '(default)' ''
-  Set-Reg "CLSID\$clsid\MiscStatus\1" '(default)' '131089'
+  # 131089 | OLEMISC_INSERTABLE (0x80000): exposes the class in Office's Insert Object list.
+  Set-Reg "CLSID\$clsid\MiscStatus\1" '(default)' '655377'
   Set-Reg "CLSID\$clsid\DefaultIcon" '(default)' "$exe,0"
+  Set-Reg "CLSID\$clsid" 'DefaultExtension' '.drawio,Draw.io Diagram (.drawio)'
+  Set-Reg "CLSID\$clsid\AuxUserType" '2' 'Draw.io'
+  Set-Reg "CLSID\$clsid\AuxUserType" '3' 'Draw.io Diagram'
+  Set-Reg "CLSID\$clsid\Implemented Categories\{000C0118-0000-0000-C000-000000000046}" '(default)' ''
   Set-Reg "CLSID\$clsid\Verb\0" '(default)' '&Edit'
   Set-Reg "CLSID\$clsid\Verb\1" '(default)' '&Open'
   Set-Reg "DrawioOle.Document" '(default)' 'Draw.io Diagram'

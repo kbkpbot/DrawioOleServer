@@ -10,6 +10,7 @@ public class ClosePromptUI {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr h, bool altTab);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -40,17 +41,20 @@ function Wait-Dialog([int]$steps = 30) {
 }
 
 function Edit-And-ClickX([IntPtr]$h) {
-  [ClosePromptUI]::SwitchToThisWindow($h, $true)
-  [ClosePromptUI]::SetForegroundWindow($h) | Out-Null
+  for ($i=0; $i -lt 25 -and [ClosePromptUI]::GetForegroundWindow() -ne $h; $i++) {
+    [ClosePromptUI]::SwitchToThisWindow($h, $true)
+    [ClosePromptUI]::SetForegroundWindow($h) | Out-Null
+    Start-Sleep -Milliseconds 200
+  }
   Start-Sleep -Seconds 1
   $r = New-Object ClosePromptUI+RECT
   [ClosePromptUI]::GetWindowRect($h, [ref]$r) | Out-Null
   [ClosePromptUI]::Click([int](($r.Left+$r.Right)/2)+150, [int](($r.Top+$r.Bottom)/2)-50)
-  Start-Sleep -Milliseconds 400
+  Start-Sleep -Milliseconds 600
   [System.Windows.Forms.SendKeys]::SendWait('^a')
   Start-Sleep -Milliseconds 400
   [System.Windows.Forms.SendKeys]::SendWait('{DEL}')
-  Start-Sleep -Milliseconds 1200
+  Start-Sleep -Milliseconds 1500
   [ClosePromptUI]::Click($r.Right - 18, $r.Top + 16)
   return $r
 }
@@ -86,7 +90,7 @@ try {
   for ($i=0; $i -lt 60 -and (Find-OleEditorWindow) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   $h = Find-OleEditorWindow
   if ($h -eq [IntPtr]::Zero) { throw 'Editor window not found' }
-  Start-Sleep -Seconds 4
+  Start-Sleep -Seconds 7
   $r = Edit-And-ClickX $h
   Answer-Dialog (Require-Dialog $h) '{ENTER}'
   for ($i=0; $i -lt 40 -and [ClosePromptUI]::FindByTitle('Draw.io Diagram') -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
@@ -114,7 +118,7 @@ try {
   for ($i=0; $i -lt 60 -and (Find-OleEditorWindow) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   $h = Find-OleEditorWindow
   if ($h -eq [IntPtr]::Zero) { throw 'Editor window not found' }
-  Start-Sleep -Seconds 4
+  Start-Sleep -Seconds 7
   $r = Edit-And-ClickX $h
   Answer-Dialog (Require-Dialog $h) '%n'
   for ($i=0; $i -lt 40 -and (Find-OleEditorWindow) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
@@ -137,7 +141,7 @@ try {
   for ($i=0; $i -lt 60 -and (Find-OleEditorWindow) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   $h = Find-OleEditorWindow
   if ($h -eq [IntPtr]::Zero) { throw 'Editor window not found' }
-  Start-Sleep -Seconds 4
+  Start-Sleep -Seconds 7
   $r = Edit-And-ClickX $h
   Answer-Dialog (Require-Dialog $h) '{ESC}'
   Start-Sleep -Seconds 1
