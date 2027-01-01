@@ -132,6 +132,17 @@
 - tag `v1.2.0`（`3202d3e`），GitHub Release「v1.2.0 — Word 编辑回流、Excel/WPS 回归与官方 COM 接口契约加固」，附带 `DrawioOleServer-v1.2.0-win-x64.zip`（31.2 MB，2552 entries）。
 - 中英文 README 与 `docs/AGENT-HANDOVER.md` 下载链接/打包命令已同步至 v1.2.0。
 
+## 2027-01-01 Word COM `SaveAs2` 挂起的解决办法（官方资料检索）
+
+- **现象**：Word COM 自动化中插入 OLE 后调用 `$sh.OLEFormat.Activate()`，再 `SaveAs2` 会间歇挂起；服务器日志在 `ForceRefreshPreview` 后无待处理 COM 调用，WinDbg 显示 Word 工作线程停在 `mso`/`mso20win32client` 的 `WaitForSingleObjectEx`，主线程仍在正常消息循环。即使不修改图形也会复现，而 WPS 文字相同流程 39 ms 完成。
+- **官方/社区依据**：
+  - [WdOLEVerb 枚举](https://learn.microsoft.com/en-us/office/VBA/api/word.wdoleverb)：`wdOLEVerbPrimary (0)` 是双击的默认动词，Word 会尝试 in-place 激活；`wdOLEVerbOpen (-2)` 在独立窗口打开对象。
+  - [Implementing In-Place Activation](https://learn.microsoft.com/en-us/windows/win32/com/implementing-in-place-activation) 与 [IOleInPlaceObject::InPlaceDeactivate](https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nf-oleidl-ioleobject-inplacedeactivate)：就地激活需要完整 `IOleInPlaceSite` 通知序列；本服务器是独立顶层窗口的 EXE 本地服务器，不宜让 Word 进入就地激活状态。
+  - [StackOverflow 54419143 / 57358819](https://stackoverflow.com/questions/54419143/)：Office 自动化应避免 `Activate()`，改用 `Verb/Open`；另建议 `Options.SaveInterval = 0` 关闭 AutoRecover、显式 `[string]` 转换目标路径、`IMessageFilter` 处理忙状态。
+  - [Q139777](https://library.thedatadungeon.com/msdn-2000-04/kboffice/Source/word/q139777.htm)：Word 与外部 OLE 服务器激活/保存交互挂起属其长期已知行为。
+- **解决办法**：自动化脚本将 `$sh.OLEFormat.Activate()` 改为 `$sh.OLEFormat.DoVerb(-2)`（`wdOLEVerbOpen`），设置 `$word.Options.SaveInterval = 0`，`[string]$out` 显式转换；**保存退出后不要调用 `DoVerb(-3)`（`wdOLEVerbHide`）**，否则 Word 会触发 `HandsOffStorage` 并写出 0 字节 `oleObject1.bin`。
+- **验证**：`scripts/test-word-edit.ps1` 连跑 3 次全部 `EXIT=0`（EMF 128 B、bin 4096 B、旧图形消失）；已纳入 `scripts/acceptance.ps1` 并 `ACCEPTANCE PASS`。
+
 ## 2027-01-01 机器级安装后回归测试
 
 - 三处副本 `out/`、`%LOCALAPPDATA%\DrawioOleServer`、`C:\Program Files\DrawioOleServer` SHA256 一致（`D06168081A0E...`，125952 B）；HKCU / HKLM `verify-registry.ps1` 均 `REGISTRY OK`。

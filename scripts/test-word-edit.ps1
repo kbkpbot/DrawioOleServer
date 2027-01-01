@@ -61,6 +61,7 @@ Get-CimInstance Win32_Process -Filter "Name='WINWORD.EXE'" |
 $word = New-Object -ComObject Word.Application
 $word.Visible = $true
 $word.DisplayAlerts = 0
+try { $word.Options.SaveInterval = 0 } catch {}
 try {
   Step 'New doc'
   $doc = $word.Documents.Add()
@@ -68,8 +69,12 @@ try {
   $sh = $doc.InlineShapes.AddOLEObject('DrawioOle.Document')
   $sh.LockAspectRatio = 0; $sh.Width = 400; $sh.Height = 240
   Step "Inserted $($sh.Width)x$($sh.Height)"
-  Step 'Activate'
-  $sh.OLEFormat.Activate()
+  # Word's OLEFormat.Activate() = wdOLEVerbPrimary (0) puts Word into in-place
+  # activation state, which can deadlock COM SaveAs2 with a local (EXE) OLE server
+  # that opens its own top-level window. wdOLEVerbOpen (-2) matches our server's
+  # separate-window model and keeps Word's automation state machine consistent.
+  Step 'Activate (wdOLEVerbOpen -2)'
+  $sh.OLEFormat.DoVerb(-2)
   for ($i=0; $i -lt 60 -and [WordEditUI]::Find('DrawioOleEditor') -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   $h = [WordEditUI]::Find('DrawioOleEditor')
   $r = New-Object WordEditUI+RECT
@@ -103,7 +108,7 @@ try {
   if ($dlg -ne [IntPtr]::Zero) { [WordEditUI]::ClickButton($dlg, 0) }
   for ($i=0; $i -lt 40 -and [WordEditUI]::Find('DrawioOleEditor') -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
   Step "EditorAfter=$([WordEditUI]::Find('DrawioOleEditor'))"
-  $out = Join-Path $root 'out\word-edit-result.docx'
+  [string]$out = Join-Path $root 'out\word-edit-result.docx'
   if (Test-Path $out) { Remove-Item $out -Force }
   [WordEditUI]::EnumWindows({ param($h,$l)
     if ([WordEditUI]::IsWindowVisible($h)) {

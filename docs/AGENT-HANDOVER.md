@@ -31,6 +31,7 @@
 - `InprocHandler32 = ole32.dll` 必须注册；缺失时 `OleCreate`/Office 插入报 `REGDB_E_CLASSNOTREG`，但 `CoCreateInstance` 仍成功，极难排查。
 - `.drawio` 的 `PersistentHandler` + `PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}` 让 Office/WPS「由文件创建」走 `IPersistFile`。
 - `MiscStatus\1 = 655376`（`INSERTABLE | SIMPLEFRAME | CANTLINKINSIDE`）**不得包含 `OLEMISC_RECOMPOSEONRESIZE (0x1)`**：Word 见此位会锁定 OLE 预览尺寸、忽略 `InlineShape.Width/Height` 缩放；`GetMiscStatus` 与注册表必须一致，`scripts/test-word-resize.ps1` 为回归。
+- Word COM 自动化不要用 `$sh.OLEFormat.Activate()`（wdOLEVerbPrimary 使 Word 进入就地激活态，`SaveAs2` 会间歇死锁）；改用 `DoVerb(-2)`（wdOLEVerbOpen）、`Options.SaveInterval = 0`、显式 `[string]` 路径，且保存退出后不要调用 `DoVerb(-3)`（会导致 0 字节 oleObject1.bin）。见 `scripts/test-word-edit.ps1`。
 - 隐藏预览 WebView2 在 DPI 感知下 `view.scale` 可能为 0.01，draw.io 33.x `getSvg()` 会以 `F=1/scale=100` 导出并丢弃细线/曲线/虚线；`EmbedBridge.ExportSvg` 必须先调用 `window.__oleSetPreviewScale(1)` 重置视图缩放。
 - draw.io 33.x 导出 SVG 带 `light-dark(rgb(...), rgb(...))` 与 `var(--ge-adaptive-fg, ...)`；SVG.NET 3.4.8（最新稳定版）不识别这些值会把浅色填充渲染为黑色，必须经 `SvgNetPreviewConverter.NormalizeAdaptiveColors` 归一化为浅色模式后再交给 Svg.NET。
 - 官方接口契约红线（详见 `docs/com-interface-audit.md`）：`GetClipboardData` 输出 `IDataObject*` 而非 `IUnknown*`；`IPersistStorage::Save` 后进入 NoScribble，必须 `SaveCompleted` 才回到 Normal（`SaveStorageNow` 只在 Normal 写）；`IPersistFile::GetCurFile` 无文件时返回 `S_FALSE` + `"*.drawio"`；窗口化 `IViewObject::Draw` 拒绝 NULL bounds/DC；`Unfreeze` 返回 `OLE_E_NOCONNECTION`；`IEnum*::Next` 校验 `rgelt`/`pceltFetched` 空指针。`IDataObject::DAdvise` 必须接受通配符建议与高位 `advf` 标志，勿收紧校验。
