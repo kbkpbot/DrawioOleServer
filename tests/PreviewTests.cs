@@ -104,6 +104,25 @@ static class PreviewTests
         RunTests.Assert(Math.Abs(odoc.ViewBox.MinX - (-10)) < 0.01 && Math.Abs(odoc.ViewBox.MinY - (-20)) < 0.01,
             "PreprocessSvg preserves negative viewBox origin");
         Console.WriteLine("  OK viewBox origin preserved");
+
+        // Regression: draw.io 33.x emits adaptive light-dark()/var(--ge-adaptive-fg) inline CSS.
+        // Svg.NET/ExCSS ignores those values and renders white fills as black unless normalized.
+        string adaptiveSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\">" +
+            "<style type=\"text/css\">@supports (color: light-dark(#000, #fff)) { svg { --ge-adaptive-fg: light-dark(#000000, var(--ge-light-color, #ffffff)); } }</style>" +
+            "<rect x=\"5\" y=\"5\" width=\"70\" height=\"30\" fill=\"#ffffff\" stroke=\"none\" style=\"fill: light-dark(rgb(255, 255, 255), rgb(45, 45, 45));\"/>" +
+            "<path d=\"M 10 20 L 70 20\" fill=\"none\" stroke=\"#000000\" style=\"stroke: var(--ge-adaptive-fg, #000000);\"/></svg>";
+        int aw, ah;
+        Svg.SvgDocument adaptiveDoc = SvgNetPreviewConverter.PreprocessSvg(adaptiveSvg, out aw, out ah);
+        using (var ab = new Bitmap(aw, ah))
+        using (Graphics ag = Graphics.FromImage(ab))
+        {
+            ag.Clear(Color.White);
+            adaptiveDoc.Draw(ag, new SizeF(aw, ah));
+            Color c = ab.GetPixel(40, 10);
+            RunTests.Assert(c.R > 240 && c.G > 240 && c.B > 240,
+                "draw.io 33.x light-dark fill resolves to light color (got " + c + ")");
+        }
+        Console.WriteLine("  OK draw.io 33.x adaptive light-dark colors");
         return 0;
     }
 }

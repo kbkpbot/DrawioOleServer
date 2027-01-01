@@ -90,6 +90,14 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 draw.io 33.x 自适应色导致预览变黑（已修复）
+
+- **现象**：在 PowerPoint / WPS 文字中由文件插入 `图1.15_模型火车控制系统.drawio` 时，白色/浅灰填充的形状全部渲染为纯黑，文字与边框丢失；`pptx` 与 `docx` 中缓存 EMF 均受影响。
+- **根因**：逐级追踪 `draw.io XML → PreviewRenderer.RenderSvg → SVGSVG → SvgNetPreviewConverter → EMF`：draw.io 33.0.9 导出的 SVG 带 `color-scheme: light dark` 与内联 `style="fill: light-dark(rgb(255,255,255), rgb(45,45,45));"`、`stroke: var(--ge-adaptive-fg, #000000)`，覆盖 `fill="#ffffff"` 等表现属性。SVG.NET / ExCSS 不识别 CSS `light-dark()` 与 `var()`，解析失败后把填充退化为默认黑色。
+- **SVG.NET 版本核对**：项目已使用 NuGet 最新稳定版 `Svg 3.4.8`（2026-07-22，SHA256 `59c0e607adc9...`）；3.4.8 仅新增基础 `<style>` 与 CSS 变量绘制支持，仍不支持 `light-dark()`，故升级依赖无法解决。
+- **修复**：`SvgNetPreviewConverter.NormalizeAdaptiveColors` 在 `PreprocessSvg` 解析前将 `light-dark(浅色, 深色)` 归一化为浅色参数（Office 预览固定浅色模式）、展开 `var(--*, fallback)` 为 fallback、移除含自适应变量的 `<style>` 块；新增 `PreviewTests` 回归断言。
+- **验证**：`图1.15_模型火车控制系统.drawio` 插入 `.pptx`（PowerPoint）与 `.docx`（WPS 文字）生成的 EMF 均为 49144 B，目视确认白/灰填充、黑色标签与文字正常；9 套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`。
+
 ## 2027-01-01 v1.3.0 发布
 
 - tag `v1.3.0`，GitHub Release「v1.3.0 — 内置 draw.io 33.0.9」，附带 `DrawioOleServer-v1.3.0-win-x64.zip`（含 33.0.9 webapp）。

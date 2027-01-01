@@ -6,6 +6,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Svg;
 
@@ -130,10 +132,51 @@ namespace DrawioOleServer
                 WidthPx = pw, HeightPx = ph };
         }
 
+        // draw.io 33.x emits light-dark(<light>, <dark>) and var(--ge-adaptive-fg, <fallback>)
+        // inline CSS for adaptive light/dark themes. Svg.NET / ExCSS cannot parse those CSS
+        // values and falls back to black for fill, turning white/light shapes solid black in the
+        // EMF preview. Office previews are always light-mode, so resolve to the light argument.
+        public static string NormalizeAdaptiveColors(string svg)
+        {
+            if (string.IsNullOrEmpty(svg) ||
+                (svg.IndexOf("light-dark(", StringComparison.OrdinalIgnoreCase) < 0 &&
+                 svg.IndexOf("var(--", StringComparison.OrdinalIgnoreCase) < 0 &&
+                 svg.IndexOf("--ge-adaptive-fg", StringComparison.OrdinalIgnoreCase) < 0))
+                return svg;
+            var sb = new StringBuilder(svg.Length);
+            for (int i = 0; i < svg.Length; )
+            {
+                int idx = svg.IndexOf("light-dark(", i, StringComparison.OrdinalIgnoreCase);
+                if (idx < 0) { sb.Append(svg, i, svg.Length - i); break; }
+                sb.Append(svg, i, idx - i);
+                int start = idx + "light-dark(".Length, p = start, depth = 1, comma = -1;
+                while (p < svg.Length && depth > 0)
+                {
+                    if (svg[p] == '(') depth++;
+                    else if (svg[p] == ')') depth--;
+                    else if (svg[p] == ',' && depth == 1 && comma < 0) comma = p;
+                    p++;
+                }
+                sb.Append(comma > start && depth == 0
+                    ? svg.Substring(start, comma - start)
+                    : "#000000");
+                i = p;
+            }
+            string result = sb.ToString();
+            result = Regex.Replace(result, @"var\(\s*--[\w-]+\s*,\s*([^)]+)\)", "$1",
+                RegexOptions.IgnoreCase);
+            result = Regex.Replace(result, @"<style\b[^>]*>(?:(?!</style>).)*?</style>",
+                m => (m.Value.IndexOf("light-dark", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      m.Value.IndexOf("--ge-adaptive-fg", StringComparison.OrdinalIgnoreCase) >= 0)
+                     ? "" : m.Value,
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            return result;
+        }
+
         public static SvgDocument PreprocessSvg(string svg, out int width, out int height)
         {
             width = 0; height = 0;
-            XDocument xdoc = XDocument.Parse(svg);
+            XDocument xdoc = XDocument.Parse(NormalizeAdaptiveColors(svg));
             foreach (var node in xdoc.Descendants().Where(e => e.Name.LocalName == "foreignObject").ToList())
                 node.Remove();
             foreach (var sw in xdoc.Descendants().Where(e => e.Name.LocalName == "switch" && e.Value.Contains("Text is not SVG")).ToList())
