@@ -90,6 +90,11 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 v1.3.2 发布
+
+- tag `v1.3.2`，GitHub Release「v1.3.2 — 修复 DPI 缩放下预览丢失细线/曲线/虚线」，附带 `DrawioOleServer-v1.3.2-win-x64.zip`。
+- 中英文 README 与 `docs/AGENT-HANDOVER.md` 下载链接/打包命令同步至 v1.3.2。
+
 ## 2027-01-01 DPI 缩放下预览丢失细线/曲线/虚线（已修复）
 
 - **现象**：与 draw.io Desktop 直接打开 `图1.15_模型火车控制系统.drawio` 对比，pptx/docx 缓存 EMF 中轨道枕木竖线（43 条 `stroke-width=1.5`）、道岔曲线与斜线（`Q` 路径）以及虚线连接线全部缺失，其余图形与文字正常。

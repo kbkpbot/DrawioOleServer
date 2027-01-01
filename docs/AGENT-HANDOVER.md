@@ -10,7 +10,7 @@
 
 当前仓库状态：
 
-- 分支 `main`，`origin = git@github.com:kbkpbot/DrawioOleServer.git`；已发布 GitHub Release `v1.3.1`（含 `DrawioOleServer-v1.3.1-win-x64.zip`），后续修复持续推送至 `main`。
+- 分支 `main`，`origin = git@github.com:kbkpbot/DrawioOleServer.git`；已发布 GitHub Release `v1.3.2`（含 `DrawioOleServer-v1.3.2-win-x64.zip`），后续修复持续推送至 `main`。
 - 最近提交：`4551e23`（补齐 ProgID 级 Insertable/StdFileEditing 注册项，使对象进入 PowerPoint 插入列表）、`04ea823`（编辑器按屏幕工作区自适应大小）、`948de40`（`install.ps1` 支持 `-Dest` 任意盘符）、`b75eb80`（懒加载矢量预览与 OLE 激活规范改进）、`0e84f1b`（点 X 修改确认 + 32 语言）。
 - `.gitignore` 忽略 `vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`*.docx`、`.workbuddy/`，由脚本生成或用户放置，**不要提交**。
 - **验证边界（2027-01-01）**：9 个单元测试套件 `ALL PASS`（`ComContract`、`ComBoundaryTests`、`BoundaryTests`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`EditPropagationTests`）；Word 插入/激活已通过（根因是 `IDataObject::GetCanonicalFormatEtc` 返回 `DATA_S_SAMEFORMATETC` 时未把 `ptd` 置 NULL，导致 RPC 编组器释放悬空 `DVTARGETDEVICE*`、服务器 `0xc0000374`）；最新 `scripts/acceptance.ps1` 已重跑通过（`ACCEPTANCE PASS`，含 PowerPoint/WPS 集成、关闭重开、点 X 是/否/取消、编辑传播、离线流量实证、无服务器查看，详见 `docs/acceptance-notes.md`）。
