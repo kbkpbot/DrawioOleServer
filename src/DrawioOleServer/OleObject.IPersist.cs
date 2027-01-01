@@ -85,8 +85,11 @@ namespace DrawioOleServer
                 string xml;
                 lock (m_sync) xml = m_data.Xml ?? OleStorage.DefaultDiagramXml;
                 File.WriteAllText(pszFileName, xml, Encoding.UTF8);
-                if (fRemember != 0) m_curFile = pszFileName;
-                lock (m_sync) m_dirty = false;
+                lock (m_sync)
+                {
+                    if (fRemember != 0) m_curFile = pszFileName;
+                    m_dirty = false;
+                }
                 return Native.S_OK;
             }
             catch (Exception ex) { Program.LogWrite("IPersistFile.Save failed: " + ex.Message); return Native.E_FAIL; }
@@ -94,8 +97,11 @@ namespace DrawioOleServer
         public int SaveCompleted(string pszFileName) { return Native.S_OK; }
         public int GetCurFile(out IntPtr ppszFileName)
         {
-            ppszFileName = m_curFile == null ? IntPtr.Zero : Marshal.StringToCoTaskMemUni(m_curFile);
-            return m_curFile == null ? Native.E_FAIL : Native.S_OK;
+            lock (m_sync)
+            {
+                ppszFileName = m_curFile == null ? IntPtr.Zero : Marshal.StringToCoTaskMemUni(m_curFile);
+                return m_curFile == null ? Native.E_FAIL : Native.S_OK;
+            }
         }
 
     }

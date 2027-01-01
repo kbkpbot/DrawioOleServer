@@ -14,6 +14,12 @@
 
 ![从 OLE 对象打开的离线 draw.io 编辑器](docs/images/02-offline-editor.png)
 
+**Word 中的插入与激活** — `.docx` 内的矢量预览，以及从 Word 打开的同一离线编辑器：
+
+![Word 中插入的矢量预览](docs/images/03-word-ole-insert.png)
+
+![从 Word 激活的离线编辑器](docs/images/04-word-editor.png)
+
 ## 主要特性
 
 - **自包含嵌入对象** — 图形 XML、矢量预览与编辑器资源随文档一起保存；即使未安装本服务器，已保存的文档仍可正常查看。
@@ -85,7 +91,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine
 
 ## 已知限制
 
-- 仅支持 Windows x64。含本对象与矢量 EMF 预览的 `.docx` 可在 Word 中正常打开并显示预览，但 Word 自身的「插入/激活 OLE」目前会报「程序未安装或无响应」（Word 要求严格的 STA 亲和本地服务器，而 .NET 敏捷 COM 包装不满足其激活握手）；PowerPoint 与 WPS 已完整验证。
+- 仅支持 Windows x64。Word、PowerPoint 与 WPS 的插入、激活、编辑与保存回流均已验证；隐藏的 WebView2 预览渲染器默认附加 `--disable-gpu-sandbox`，以规避部分 Windows 10 / 显卡驱动组合下 GPU 进程沙箱启动被拒（`0xC0000022`）导致的编辑器空白（可用 `DRAWIO_OLE_BROWSER_ARGS` 覆盖）。
 - Windows 显示缩放高于 100% 时，PowerPoint 将 `CF_METAFILEPICT` 转为缓存 EMF 的过程中可能把画布放大而记录仍按 96 DPI，导致图形周围出现留白；100% 缩放下预览与内容完全贴合（见 `scripts/verify-content-fit.ps1`）。
 - WPS 无法打开文件名包含多个点的 `.drawio` 文件（如 `图1.15_模型火车控制系统.drawio`）；PowerPoint 不受影响。
 

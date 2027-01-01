@@ -1,9 +1,5 @@
 using System;
-using System.Collections.Generic;
-using System.Drawing;
-using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace DrawioOleServer
 {
@@ -41,7 +37,7 @@ namespace DrawioOleServer
         public DrawioOleObject()
         {
             PreviewSelfCheck.VerifyDependencies();
-            Program.AddActiveObject(1);
+            Program.NoteActivity();
             m_data = new DiagramData {
                 Xml = OleStorage.DefaultDiagramXml,
                 PreviewPng = new byte[0],
@@ -262,7 +258,6 @@ namespace DrawioOleServer
             m_dataAdviseHolder.Clear();
             ReleaseCom(viewSink);
             ReleaseCom(site);
-            Program.AddActiveObject(-1);
             Program.CheckExitNow();
         }
 

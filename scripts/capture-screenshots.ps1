@@ -1,4 +1,12 @@
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
@@ -89,7 +97,7 @@ try {
   $g.DrawImage($slideImg, $x, $y, $w, $ht)
   $canvas.Save((Join-Path $imgDir '01-ole-preview-in-powerpoint.png'), [System.Drawing.Imaging.ImageFormat]::Png)
   $slideImg.Dispose(); $g.Dispose(); $canvas.Dispose()
-  Remove-Item $rawPpt, $slidePng -Force
+  Invoke-SafeRemove @($rawPpt, $slidePng)
   Write-Host 'COMPOSED 01-ole-preview-in-powerpoint.png'
 
   $shape.OLEFormat.Activate()

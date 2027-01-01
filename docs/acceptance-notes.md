@@ -60,14 +60,14 @@
 
 ## 已知限制与待人工确认
 
-1. **Word 插入/激活 OLE 失败**：Word 可查看已嵌入对象的矢量预览，但自身插入/激活报「程序未安装或无响应」（STA 亲和握手不满足）；需架构级改造后回归 Word 的插入、双击与保存回流。
+1. **Word 插入/激活 OLE 失败（已修复，见下文「边界测试、COM 契约扩充与两处根因修复」）**：Word 可查看已嵌入对象的矢量预览，但自身插入/激活报「程序未安装或无响应」（STA 亲和握手不满足）；需架构级改造后回归 Word 的插入、双击与保存回流。
 2. **预览格式**：`CF_ENHMETAFILE` 提供真矢量 EMF；`CF_METAFILEPICT` 由 `EnumEnhMetaFile` + `PlayEnhMetaFileRecord` 将 EMF 的 GDI 记录重放为经典 WMF，供 PowerPoint 保存时刷新缓存图（约 550 字节）。EMF+ 专有注释记录不会进入 WMF，极复杂的渐变/阴影在旧版 WMF 消费者中可能简化。
 3. **SVG.NET 特性覆盖**：draw.io 的 `<foreignObject>` 在预处理中移除并改用 `<switch>` 内的原生 `<text>` 回退，复杂富文本（混排、HTML 标签）样式会简化；解析失败时回退 PNG-in-EMF，保证不阻断保存。
 4. **无外部软件依赖**：SVG.NET（MS-PL）、ExCSS、System.Memory、Unsafe、WebView2 Core/Loader 均随安装包附带，用户无需安装 Inkscape / Java / LibreOffice。
 
 ## 2027-01-01 开源发布与最终验收
 
-- **发布准备**：项目开源到 `https://github.com/kbkpbot/DrawioOleServer`（Apache-2.0，`LICENSE`/`NOTICE`/`LICENSE-MS-PL.txt`/`LICENSE-MIT.txt` 规范全文与署名）；中英文独立 `README.md` / `README.zh-CN.md` 含两张真实运行截屏；GitHub Release `v1.0.0` 附带 `DrawioOleServer-v1.0.0-win-x64.zip`（31.1 MB）；全仓去除本机/个人硬编码，所有 `.ps1` 纯 ASCII。
+- **发布准备**：项目开源到 `https://github.com/kbkpbot/DrawioOleServer`（Apache-2.0，`LICENSE`/`NOTICE`/`LICENSE-MS-PL.txt`/`LICENSE-MIT.txt` 规范全文与署名）；中英文独立 `README.md` / `README.zh-CN.md` 含真实运行截屏；GitHub Release `v1.0.0` 附带 `DrawioOleServer-v1.0.0-win-x64.zip`（31.1 MB）；全仓去除本机/个人硬编码，所有 `.ps1` 纯 ASCII。
 - **OLE 注册与插入列表**：补齐 ProgID 直接子项的 `Insertable`、`DocObject=0`、`protocol\StdFileEditing\server`/`verb\0` 与 CLSID 的 `AuxUserType`/`DefaultExtension`/`Implemented Categories`/`OLEMISC_INSERTABLE`；机器级安装后实测 PowerPoint「插入 → 对象 → 新建」列表出现 `Draw.io Diagram`，选中后插入 `oleObject1.bin`（13312 B）+ `image1.emf`（4412 B）。`install.ps1` 增加 `-Dest` 自定义盘符、`register.ps1` 增加 `-ExePath` 修复 `-Machine` 路径不一致。
 - **交互与国际化**：修改后点 X 弹「是/否/取消」保存确认（32 种语言精确翻译 + 其余回退英文，按钮 Windows 本地化）；新增 `IOleObject.GetMoniker` 规范实现、懒加载矢量预览、ADVF_PRIMEFIRST 异步投递；编辑器窗口按屏幕工作区 72%×78% 自适应居中（200% 缩放实测 2073×1404 物理像素）。
 - **验收加固**：`acceptance.ps1` 每步 180 秒超时 + 强杀残留进程 + WPS「不能启动此对象的源应用程序」等瞬时错误重试；`test-close-prompt.ps1` 拆成 Yes/No/Cancel 三个独立子进程用例、DPI 感知并改用直接点击 MessageBox 子按钮，消除 GUI 焦点抖动。最终 7 个测试套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`。
@@ -82,3 +82,10 @@
 - **验证**：`Invoke-TestSuite @('all')` → 9 套件 `ALL PASS`（约 40 秒）；Word `InlineShapes.AddOLEObject('DrawioOle.Document')` 冒烟通过（`PreviewRenderer ready`、SVG→EMF→WMF 530 bytes）；管理员 `install.ps1 -Machine` 后 COM 激活启动安装副本，编辑器空白问题解决。
 - **全量验收（2027-01-01）**：`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m42s，含 PowerPoint/WPS 插入、激活、关闭重开、点 X 是/否/取消、编辑传播、离线流量实证与无服务器查看）。验收脚本加固：统一 `Invoke-SafeRemove`（存在性守卫，避免重复运行时 safe-delete 对不存在路径 fail-closed）、`verify-offline-traffic.ps1` 子进程内嵌同款 helper 且 `Get-OurPids` 覆盖安装目录服务器进程、`acceptance.ps1` 把瞬时 GUI 错误加入重试名单。
 - **截图验证（2027-01-01，当前构建逐张目视确认）**：`docs/images/01-ole-preview-in-powerpoint.png`（PowerPoint 中真实 `.drawio` 文件的矢量预览，ABS 系统图中文清晰）、`02-offline-editor.png`（离线 draw.io 编辑器中文界面与画布）、`03-word-ole-insert.png`（Word 插入 `DrawioOle.Document` 后的矢量预览）、`04-word-editor.png`（Word 激活 OLE 后的离线编辑器，显示 `Hello draw.io OLE`）。Word 截图采用 `PrintWindow` 窗口级捕获，避免控制台遮挡。
+
+## 2027-01-01 最终代码审核与清理
+
+- **死代码清理**：删除 `Program.s_activeObjects` 只增不读的计数与 `AddActiveObject`（构造/`MarkClosed` 改用 `NoteActivity`/`CheckExitNow`）；删除 `Native` 中 20 个无引用的常量与 P/Invoke（保留被内部声明引用的 `POINT`/`BITMAPINFO`/`BITMAPINFOHEADER`/`OLEINPLACEFRAMEINFO`/`WM_APP`）；移除 7 个源文件中 15 条未使用的 `using`；`capture-screenshots.ps1` 清理语句统一改用 `Invoke-SafeRemove`。
+- **健壮性修复**：`IPersistFile::Save`/`GetCurFile` 对 `m_curFile` 的读写加 `m_sync` 锁（OLE 调用落在 MTA RPC 线程）；`EditorWindow.SharedEnvironment` 在 `CreateAsync` 失败时清空 `s_envTask`，允许后续激活重试 WebView2 初始化，避免永久卡在 faulted task。
+- **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
+- **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。

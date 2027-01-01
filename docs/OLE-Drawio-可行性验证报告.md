@@ -1,5 +1,7 @@
 # OLE 服务器嵌入 draw.io：需求讨论与可行性验证报告
 
+> 本文为立项初期的可行性讨论与阶段性验证记录，保留当时的判断与待办原貌。最终实现、架构与验收结果请以 `docs/HANDOVER.md`、`docs/AGENT-HANDOVER.md`、`docs/acceptance-notes.md` 为准：Word 插入/激活 OLE、真矢量 EMF/WMF 预览、离线编辑器及全套 Office/WPS 验收均已完成并通过。
+
 ## 1. 项目目标与已确认需求
 
 `readme.txt` 原始需求：

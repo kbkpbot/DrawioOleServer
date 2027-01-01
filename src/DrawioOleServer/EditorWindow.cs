@@ -183,7 +183,15 @@ namespace DrawioOleServer
                     }
                     task = s_envTask;
                 }
-                CoreWebView2Environment env = Program.WaitPumped(task);
+                CoreWebView2Environment env;
+                try { env = Program.WaitPumped(task); }
+                catch
+                {
+                    // A faulted CreateAsync task must not be cached forever: allow a later
+                    // activation to retry WebView2 initialization.
+                    lock (s_envLock) s_envTask = null;
+                    throw;
+                }
                 lock (s_envLock) { s_env = env; s_envTask = null; return env; }
             }
         }

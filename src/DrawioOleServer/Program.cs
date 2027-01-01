@@ -13,7 +13,6 @@ namespace DrawioOleServer
         const string STA_PUMP_CLASS = "DrawioOleStaPump";
         static IntPtr s_staPumpHwnd = IntPtr.Zero;
         static int s_staThreadId = -1;
-        static int s_activeObjects = 0;
         static int s_lockCount = 0;
         static WndProcDelegate s_staPumpProc;
         static DrawioClassFactory s_classFactory;
@@ -48,12 +47,6 @@ namespace DrawioOleServer
                 else Thread.Sleep(5);
             }
             return task.GetAwaiter().GetResult();
-        }
-
-        public static void AddActiveObject(int delta)
-        {
-            Interlocked.Add(ref s_activeObjects, delta);
-            CheckExitNow();
         }
 
         public static void AddLock(bool add)

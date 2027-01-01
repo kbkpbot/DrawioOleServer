@@ -14,6 +14,12 @@ An out-of-process Windows OLE local server that embeds draw.io diagrams into Wor
 
 ![Offline draw.io editor opened from the OLE object](docs/images/02-offline-editor.png)
 
+**Word insertion and activation** — vector preview in a `.docx` and the same offline editor opened from Word:
+
+![Vector preview inserted in Word](docs/images/03-word-ole-insert.png)
+
+![Offline editor activated from Word](docs/images/04-word-editor.png)
+
 ## Features
 
 - **Self-contained OLE object** — XML, vector preview and editor assets travel inside the document; saved files remain viewable even if the server is not installed.
@@ -85,7 +91,7 @@ All PowerShell scripts are pure ASCII (Windows PowerShell 5.1 compatible). Detai
 
 ## Known limitations
 
-- Windows x64 only. A `.docx` containing an embedded object and its vector EMF preview opens and renders correctly in Word, but Word's own **Insert/Activate OLE** path currently reports "the program is not installed or not responding" (Word requires a strictly STA-affine local server; .NET's agile COM wrapper does not satisfy its activation handshake). PowerPoint and WPS are fully verified.
+- Windows x64 only. Word, PowerPoint and WPS are all verified for insert, activate, edit and save-back; the hidden WebView2 preview renderer passes `--disable-gpu-sandbox` by default to work around GPU-process sandbox rejections (`0xC0000022`) on some Windows 10 / driver combinations (override with `DRAWIO_OLE_BROWSER_ARGS`).
 - At Windows display scaling above 100 %, PowerPoint's conversion of `CF_METAFILEPICT` into its cached EMF can double the frame while keeping 96-DPI records, leaving blank margins around the drawing. At 100 % scaling the preview fits the content tightly (see `scripts/verify-content-fit.ps1`).
 - WPS cannot open `.drawio` file names containing multiple dots (e.g. `图1.15_model.drawio`); PowerPoint is unaffected.
 

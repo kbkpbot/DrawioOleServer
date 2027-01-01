@@ -5,7 +5,6 @@ namespace DrawioOleServer
 {
     public static class Native
     {
-        public const uint COINIT_APARTMENTTHREADED = 0x2;
         public const uint CLSCTX_LOCAL_SERVER = 0x4;
         public const uint REGCLS_MULTIPLEUSE = 0x1;
         public const int S_OK = 0;
@@ -14,7 +13,6 @@ namespace DrawioOleServer
         public const int E_NOTIMPL = unchecked((int)0x80004001);
         public const int MK_E_UNAVAILABLE = unchecked((int)0x800401E3);
         public const int E_FAIL = unchecked((int)0x80004005);
-        public const int E_NOINTERFACE = unchecked((int)0x80004002);
         public const int E_INVALIDARG = unchecked((int)0x80070057);
         public const int DV_E_FORMATETC = unchecked((int)0x80040064);
         // winerror.h: DV_E_DVASPECT = 0x8004006B (0x80040066 is DV_E_STGMEDIUM).
@@ -33,7 +31,6 @@ namespace DrawioOleServer
         public const uint OLEMISC_RECOMPOSEONRESIZE = 0x1;
         public const uint OLEMISC_CANTLINKINSIDE = 0x10;
         public const uint OLEMISC_SIMPLEFRAME = 0x20000;
-        public const uint OLEMISC_SETCLIENTSITEFIRST = 0x40000;
         public const uint OLEMISC_INSERTABLE = 0x80000;
         public const uint DVASPECT_CONTENT = 1;
         public const uint TYMED_HGLOBAL = 1;
@@ -51,7 +48,6 @@ namespace DrawioOleServer
         public const int ICON_BIG = 1;
         public const int SW_SHOW = 9;
         public const uint GA_ROOT = 2;
-        public const int LOGPIXELSX = 88;
         public const int MM_ANISOTROPIC = 8;
         public const uint ADVF_NODATA = 1;
         public const uint ADVF_PRIMEFIRST = 2;
@@ -138,11 +134,8 @@ namespace DrawioOleServer
         public struct METAFILEPICT { public int mm; public int xExt; public int yExt; public IntPtr hMF; }
 
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void CoCreateInstance(ref Guid rclsid, IntPtr pUnkOuter, uint dwClsContext, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
-        [DllImport("ole32.dll", PreserveSig = false)] public static extern void CoGetClassObject(ref Guid rclsid, uint dwClsContext, IntPtr pServerInfo, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
-        [DllImport("ole32.dll")] public static extern int CoInitializeEx(IntPtr pvReserved, uint dwCoInit);
         [DllImport("ole32.dll")] public static extern int OleInitialize(IntPtr pvReserved);
         [DllImport("ole32.dll")] public static extern void OleUninitialize();
-        [DllImport("ole32.dll")] public static extern void CoUninitialize();
         [DllImport("ole32.dll")] public static extern int CoRegisterClassObject(ref Guid rclsid, [MarshalAs(UnmanagedType.IUnknown)] object pUnk, uint dwClsContext, uint flags, out uint lpdwRegister);
         [DllImport("ole32.dll")] public static extern int CoRevokeClassObject(uint dwRegister);
         [DllImport("ole32.dll", PreserveSig = false)] public static extern void StgCreateDocfile([MarshalAs(UnmanagedType.LPWStr)] string pwcsName, uint grfMode, uint reserved, [MarshalAs(UnmanagedType.Interface)] out IStorage ppstgOpen);
@@ -176,20 +169,12 @@ namespace DrawioOleServer
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-        [DllImport("user32.dll")] public static extern bool SetFocus(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int MessageBox(IntPtr hWnd, string text, string caption, uint type);
         public const uint MB_YESNOCANCEL = 0x00000003;
         public const uint MB_ICONQUESTION = 0x00000020;
         public const int IDYES = 6;
         public const int IDNO = 7;
-        [DllImport("gdi32.dll")] public static extern int GetDeviceCaps(IntPtr hDC, int nIndex);
-        [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);
-        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-        [DllImport("user32.dll")] public static extern int DrawText(IntPtr hDC, string lpString, int nCount, ref RECT lpRect, uint uFormat);
-        [DllImport("gdi32.dll")] public static extern bool FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
-        [DllImport("gdi32.dll")] public static extern IntPtr CreateEnhMetaFile(IntPtr hdcRef, string lpFilename, ref RECT lpRect, string lpDescription);
-        [DllImport("gdi32.dll")] public static extern IntPtr CloseEnhMetaFile(IntPtr hdc);
         [DllImport("gdi32.dll")] public static extern bool PlayEnhMetaFile(IntPtr hdc, IntPtr hemf, ref RECT lpRect);
         [DllImport("gdi32.dll")] public static extern IntPtr SetEnhMetaFileBits(uint cbBuffer, byte[] lpBuffer);
         [DllImport("gdi32.dll")] public static extern bool DeleteEnhMetaFile(IntPtr hemf);
@@ -199,11 +184,6 @@ namespace DrawioOleServer
         [DllImport("gdi32.dll")] public static extern int SetMapMode(IntPtr hdc, int fnMapMode);
         [DllImport("gdi32.dll")] public static extern bool SetWindowExtEx(IntPtr hdc, int x, int y, IntPtr lpSize);
         [DllImport("gdi32.dll")] public static extern bool SetViewportExtEx(IntPtr hdc, int x, int y, IntPtr lpSize);
-        [DllImport("gdi32.dll")] public static extern int StretchDIBits(IntPtr hdc, int xDest, int yDest, int wDest, int hDest, int xSrc, int ySrc, int wSrc, int hSrc, IntPtr lpBits, ref BITMAPINFO lpbmi, uint fuColorUse, uint dwRop);
-        [DllImport("gdi32.dll")] public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi, uint usage, out IntPtr ppvBits, IntPtr hSection, uint offset);
-        [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
-        [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
-        [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr hgdiobj);
         [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
         [DllImport("kernel32.dll")] public static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
         [DllImport("kernel32.dll")] public static extern IntPtr GlobalLock(IntPtr hMem);
