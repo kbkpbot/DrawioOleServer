@@ -90,6 +90,13 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 Word 编辑回流实测（已知限制）
+
+- **现象**：Word 中插入 `DrawioOle.Document` 可正常显示/缩放/激活并打开离线编辑器；但在编辑器中修改并 `Ctrl+S`（`event:"save"`、`exit:true`）关闭后，Word 弹出模态框「Word 出现问题。此操作完成后无法撤消。是否继续?」（是/否）；点「是」后 `SaveAs2` 可继续，但生成的 `.docx` 中 `word/embeddings/oleObject1.bin` 为 **0 字节**、`word/media/image1.emf` 仍为原始 4412 字节，即编辑内容没有持久化；点「否」则 Word 拒绝后续 COM 保存调用（`RPC_E_CALL_REJECTED`）。
+- **服务端证据**：`SAVE event exit=True` → `EDITOR SAVED`（XML/SVG/EMF/WMF 已更新）→ `WM_DESTROY` → `ForceRefreshPreview` 全部完成；`IOleClientSite.SaveObject` 在 Word 下约 2–36 ms 返回 S_OK，但 Word 从未回调 `IPersistStorage::Save`；`IPersistStorage.IsDirty` 在文档保存时为 `S_OK`（对象确实标记为 dirty）。逐项跳过 `SendOnDataChange`/`SaveObject`/`SendOnSave`/`RequestNewObjectLayout` 及禁止编辑期更改 extent 均不能消除该对话框或空存储，表明是 Word 自身对非 DocObject 进程外 OLE 服务器的缓存提交/撤销堆栈限制。
+- **当前建议**：Word 中仅查看/缩放已嵌入对象；需要编辑时优先在 PowerPoint/WPS 中打开同一 `.drawio` 或文档，或在 Word 编辑弹窗点「是」后**不要依赖自动保存**，改用「由文件创建」重新插入编辑后的 `.drawio`。彻底修复需研究 Word 的 OLE 缓存提交握手（`IOleClientSite::SaveObject`/默认处理程序与 `IPersistStorage::Save` 的协同），属独立专项。
+- **本轮顺带加固**：`NotifyChanged` 对外通知新增 `RPC_E_CALL_REJECTED`/`RPC_E_SERVERCALL_RETRYLATER` 重试；编辑保存时不改变 OLE extent（`RebuildPreview(..., false)`）；补齐 `SetHostNames`、`IPersistStorage` 与通知日志。9 套件 `ALL PASS`、`ACCEPTANCE PASS`（含 `test-word-resize.ps1`）。
+
 ## 2027-01-01 Word 预览缩放修复
 
 - **现象**：Word 中插入 `DrawioOle.Document` 后，`InlineShape.Width/Height` 赋值无效，VML `style` 固定为 `width:67.5pt;height:22.5pt`，无法缩放预览图。

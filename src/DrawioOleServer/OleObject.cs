@@ -29,6 +29,7 @@ namespace DrawioOleServer
         Native.SIZE m_extent = EditorCanvas.DefaultExtent;
         Native.SIZE m_contentExtent = EditorCanvas.DefaultExtent;
         bool m_extentFromContainer;
+        string m_containerApp;
         string m_lastPreviewXml;
         bool m_notifyPending;
         bool m_layoutPending;
@@ -123,7 +124,7 @@ namespace DrawioOleServer
             }
             lock (m_sync)
             {
-                RebuildPreview(svg, null);
+                RebuildPreview(svg, null, false);
                 m_lastPreviewXml = xml;
             }
             if (notify) NotifyChanged();
@@ -139,7 +140,7 @@ namespace DrawioOleServer
             ApplyEditorResult(xml, svg, null);
         }
 
-        void RebuildPreview(string svg, byte[] png)
+        void RebuildPreview(string svg, byte[] png, bool updateExtent = true)
         {
             if (png != null) m_data.PreviewPng = png;
             if (string.IsNullOrWhiteSpace(svg))
@@ -148,7 +149,7 @@ namespace DrawioOleServer
                 return;
             }
             PreviewResult r = m_preview.Convert(svg, m_data.PreviewPng, m_extent);
-            if (r.WidthPx > 0 && r.HeightPx > 0)
+            if (updateExtent && r.WidthPx > 0 && r.HeightPx > 0)
                 ApplyContentExtent(EditorCanvas.ExtentFromBoundsPx(r.WidthPx, r.HeightPx));
             m_data.PreviewEmf = r.Emf;
             m_emf = r.Emf;
@@ -166,7 +167,9 @@ namespace DrawioOleServer
             lock (m_sync)
             {
                 if (!string.IsNullOrEmpty(xml)) m_data.Xml = xml;
-                RebuildPreview(svg, png);
+                // Keep the container's current extent on edits: changing the OLE extent during
+                // an edit save makes Word prompt an irreversible layout warning on SaveObject.
+                RebuildPreview(svg, png, false);
                 m_data.ExtentHimetric = m_extent;
                 m_data.ModifiedUtc = DateTime.UtcNow;
                 m_dirty = true;
@@ -202,25 +205,50 @@ namespace DrawioOleServer
             // Standard OLE notification flow (MSDN / DsoFramer):
             // 1) IDataAdviseHolder::SendOnDataChange pulls IDataObject::GetData(CF_METAFILEPICT)
             //    for each data sink, refreshing the default handler's cached presentation.
-            try { m_dataAdviseHolder.SendOnDataChange((IDataObject)this); }
-            catch (Exception ex) { Program.LogWrite("SendOnDataChange failed: " + ex.Message); }
+            NotifyWithRetry(() => m_dataAdviseHolder.SendOnDataChange((IDataObject)this), "SendOnDataChange");
             // 2) IViewObject2 view sink gets OnViewChange to redraw its viewport.
             if (viewSink != null)
             {
-                try { viewSink.OnViewChange(Native.DVASPECT_CONTENT, -1); }
-                catch (Exception ex) { Program.LogWrite("OnViewChange failed: " + ex.Message); }
+                NotifyWithRetry(() => viewSink.OnViewChange(Native.DVASPECT_CONTENT, -1), "OnViewChange");
                 if ((viewAdvf & Native.ADVF_ONLYONCE) != 0) ReleaseCom(viewSink);
             }
             // 3) IOleClientSite::SaveObject persists data + cached presentation, followed
             //    by IOleAdviseHolder::SendOnSave (per MSDN SendOnSave documentation).
-            try { if (site != null) site.SaveObject(); }
-            catch (Exception ex) { Program.LogWrite("SaveObject failed: " + ex.Message); }
-            try { m_oleAdviseHolder.SendOnSave(); }
-            catch (Exception ex) { Program.LogWrite("SendOnSave failed: " + ex.Message); }
-            if (layoutPending)
+            if (site != null) NotifyWithRetry(() => site.SaveObject(), "SaveObject");
+            NotifyWithRetry(() => m_oleAdviseHolder.SendOnSave(), "SendOnSave");
+            if (layoutPending && site != null)
+                NotifyWithRetry(() => site.RequestNewObjectLayout(), "RequestNewObjectLayout");
+        }
+
+        // Word's OLE message filter rejects cross-apartment callbacks while it is busy
+        // (e.g. saving the host document right as the editor closes). Retry transient
+        // RPC_E_CALL_REJECTED / RPC_E_SERVERCALL_RETRYLATER instead of dropping the
+        // notification, which would leave the cached preview stale or fail the host save.
+        const int RPC_E_CALL_REJECTED = unchecked((int)0x80010001);
+        const int RPC_E_SERVERCALL_RETRYLATER = unchecked((int)0x8001010A);
+
+        static void NotifyWithRetry(Action action, string name)
+        {
+            for (int i = 0; i < 8; i++)
             {
-                try { if (site != null) site.RequestNewObjectLayout(); }
-                catch (Exception ex) { Program.LogWrite("RequestNewObjectLayout failed: " + ex.Message); }
+                try
+                {
+                    Program.LogWrite("Notify: " + name + (i > 0 ? " retry=" + i : ""));
+                    action();
+                    Program.LogWrite("Notify: " + name + " done");
+                    return;
+                }
+                catch (COMException ex)
+                {
+                    if (ex.ErrorCode != RPC_E_CALL_REJECTED && ex.ErrorCode != RPC_E_SERVERCALL_RETRYLATER)
+                    {
+                        Program.LogWrite(name + " failed: " + ex.Message);
+                        return;
+                    }
+                    if (i == 7) { Program.LogWrite(name + " failed after retries: " + ex.Message); return; }
+                    System.Threading.Thread.Sleep(80);
+                }
+                catch (Exception ex) { Program.LogWrite(name + " failed: " + ex.Message); return; }
             }
         }
 

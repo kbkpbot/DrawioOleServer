@@ -8,7 +8,12 @@ namespace DrawioOleServer
         // --- IOleObject ---
         public int SetClientSite(IOleClientSite pClientSite) { Program.NoteActivity(); SetSite(pClientSite); return Native.S_OK; }
         public int GetClientSite(out IOleClientSite ppClientSite) { lock (m_sync) ppClientSite = m_site; return Native.S_OK; }
-        public int SetHostNames(string szContainerApp, string szContainerObj) { return Native.S_OK; }
+        public int SetHostNames(string szContainerApp, string szContainerObj)
+        {
+            lock (m_sync) m_containerApp = szContainerApp ?? "";
+            Program.LogWrite("SetHostNames app=" + szContainerApp + " obj=" + szContainerObj);
+            return Native.S_OK;
+        }
         public int Close(uint dwSaveOption)
         {
             EditorWindow.CloseIfOwner(this);
@@ -71,6 +76,7 @@ namespace DrawioOleServer
         public int EnumVerbs(out IEnumOLEVERB ppEnumOleVerb) { ppEnumOleVerb = new EnumOleVerbImpl(); return Native.S_OK; }
         public int Update() { return Native.S_OK; }
         public int IsUpToDate() { lock (m_sync) return m_dirty ? Native.S_FALSE : Native.S_OK; }
+
         public int GetUserClassID(out Guid pClsid) { pClsid = Program.CLSID; return Native.S_OK; }
         public int GetUserType(uint dwFormOfType, out IntPtr pszUserType)
         {

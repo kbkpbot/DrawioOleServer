@@ -9,10 +9,17 @@ namespace DrawioOleServer
     {
         // --- IPersistStorage ---
         public int GetClassID(out Guid pClassID) { pClassID = Program.CLSID; return Native.S_OK; }
-        public int IsDirty() { lock (m_sync) return m_dirty ? Native.S_OK : Native.S_FALSE; }
+        public int IsDirty()
+        {
+            int hr;
+            lock (m_sync) hr = m_dirty ? Native.S_OK : Native.S_FALSE;
+            Program.LogWrite("IPersistStorage.IsDirty=" + hr);
+            return hr;
+        }
         public int InitNew(IStorage pStg)
         {
             Program.NoteActivity();
+            Program.LogWrite("IPersistStorage.InitNew");
             EnsurePreview();
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStg, ref clsid);
@@ -22,6 +29,7 @@ namespace DrawioOleServer
         public int Load(IStorage pStg)
         {
             Program.NoteActivity();
+            Program.LogWrite("IPersistStorage.Load");
             DiagramData data = OleStorage.LoadFrom(pStg);
             string svg = IsValidEmf(data.PreviewEmf) ? null : PreviewRenderer.RenderSvg(data.Xml, 15000);
             lock (m_sync)
@@ -51,6 +59,7 @@ namespace DrawioOleServer
         public int Save(IStorage pStgSave, int fSameAsLoad)
         {
             Program.NoteActivity();
+            Program.LogWrite("IPersistStorage.Save fSameAsLoad=" + fSameAsLoad);
             EnsurePreview();
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStgSave, ref clsid);

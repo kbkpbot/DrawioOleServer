@@ -12,7 +12,7 @@
 - 双击对象弹出**独立顶层 draw.io 编辑窗口**（离线、WebView2 + 内置 draw.io webapp），右上角 X 可关闭，关闭后再次双击可重新打开；
 - 编辑保存后图 XML 与预览回流到文档中的 OLE 复合文档；文档可独立分发。
 
-**当前状态（2027-01-01）：功能可用，Word 插入/激活已修复。** 两轮审核整改（`aff5275`、`f424a30`）之后又完成了：Word `0xc0000374` 堆损坏根因修复（`IDataObject::GetCanonicalFormatEtc` 必须把 `ptd` 置 NULL 并返回 `DATA_S_SAMEFORMATETC=0x00040130`）、严格 COM 审核与边界测试（9 个套件 `ALL PASS`）、每用户/机器级双安装（HKCU 优先、HKCU 缺失回退 HKLM，rpcss 会缓存路径）、WebView2 GPU 沙箱兼容（`--disable-gpu-sandbox`，否则部分机器编辑器一片空白）。最新 `scripts/acceptance.ps1` 已重跑通过（`ACCEPTANCE PASS`，PowerPoint/WPS 端到端 + 离线流量实证 + 无服务器查看），Word 插入/激活冒烟通过。
+**当前状态（2027-01-01）：功能可用，Word 插入/预览/缩放/激活已修复；Word 编辑保存回流仍有已知限制（见 §6）。** 两轮审核整改（`aff5275`、`f424a30`）之后又完成了：Word `0xc0000374` 堆损坏根因修复（`IDataObject::GetCanonicalFormatEtc` 必须把 `ptd` 置 NULL 并返回 `DATA_S_SAMEFORMATETC=0x00040130`）、严格 COM 审核与边界测试（9 个套件 `ALL PASS`）、每用户/机器级双安装（HKCU 优先、HKCU 缺失回退 HKLM，rpcss 会缓存路径）、WebView2 GPU 沙箱兼容（`--disable-gpu-sandbox`，否则部分机器编辑器一片空白）。最新 `scripts/acceptance.ps1` 已重跑通过（`ACCEPTANCE PASS`，PowerPoint/WPS 端到端 + 离线流量实证 + 无服务器查看），Word 插入/激活冒烟通过。
 
 ## 2. 文件结构地图
 
@@ -152,6 +152,7 @@ Invoke-TestSuite @('all')
 ## 6. 已知限制与待办
 
 1. **Word 激活/编辑（2027-01-01 已修复；以下为修复前记录）**：含本对象 OLE 二进制与 EMF 缓存的 `.docx` 可在 Word 中正常打开并显示清晰矢量预览（已实测）；但 Word 的 `InlineShapes.AddOLEObject` 与 `OLEFormat.Activate()` 均报「用于创建此对象的程序是 DrawioOle……尚未安装或无响应」。服务端日志显示 `CoRegisterClassObject=0`、`IOleObject.Advise`、`IDataObject.GetData(CF_ENHMETAFILE)`、`DAdvise` 均成功，但 Word 随后循环重试 `IClassFactory::CreateInstance` 约 50 次并超时，始终不调用 `DoVerb`；内置 `Excel.Sheet` 插入在同一环境可成功。推断是 .NET COM 可访问包装（CCW）默认敏捷/自由线程，OLE 调用运行在 MTA RPC 线程而非 STA，未满足 Word 对 OLE 本地服务器 STA 套间亲和的激活握手要求。彻底修复需让 COM 对象严格 STA 亲和（自定义 `IMarshal` 或原生 STA 代理，并在跨套间回调时保持消息泵），属于较大架构改造；当前 PowerPoint/WPS 全流程可用。另：Office「插入 → 对象 → 新建」列表框按 MSDN `OleUIInsertObject` / `Protocol\StdFileEditing` 规则枚举 **ProgID 直接子项**下的 `Insertable` 与 `protocol\StdFileEditing\server`（而非仅 CLSID 子项）；`register.ps1` 已补齐 `DrawioOle.Document\Insertable`、`DocObject`、`protocol\StdFileEditing\server/verb\0` 以及 CLSID 的 `AuxUserType`、`DefaultExtension`、`Implemented Categories`、`OLEMISC_INSERTABLE`。以管理员执行 `scripts\install.ps1 -Machine` 注册到 HKLM 后可在列表中显示；「由文件创建」与 COM ProgID 在 HKCU 下即可用。2027-01-01 实测：机器级安装后 PowerPoint「插入 → 对象 → 新建」列表出现 Draw.io Diagram，选中确定后服务端启动、插入默认矢量对象并保存为 `ppt/embeddings/oleObject1.bin` (13312 B) + `ppt/media/image1.emf` (4412 B)。
+2. **Word 编辑保存回流失败（2027-01-01 实测）**：Word 中插入/缩放/双击激活 draw.io 编辑器均正常，但在编辑器中修改并 `Ctrl+S` 后 Word 弹出「Word 出现问题。此操作完成后无法撤消。是否继续?」；点「是」后保存的 `.docx` 中 `word/embeddings/oleObject1.bin` 为 0 字节、预览未更新；点「否」则 Word 拒绝后续 COM 保存（`RPC_E_CALL_REJECTED`）。服务端 `SAVE event`/`EDITOR SAVED`/`ForceRefreshPreview` 均成功，Word 未回调 `IPersistStorage::Save`；跳过各类 `NotifyChanged` 通知、保持编辑期 extent 不变均不能消除。属 Word 对进程外 OLE 服务器缓存提交/撤销堆栈的宿主限制，详见 `docs/acceptance-notes.md`。
 2. **WMF 回退保真**：`CF_METAFILEPICT` 由 EMF GDI 记录重放生成，EMF+ 专有记录不进入 WMF；复杂渐变/阴影在旧版 WMF 消费者中可能简化。真矢量 EMF (`CF_ENHMETAFILE`) 不受影响。
 3. **32 位 Office**：目前仅 x64；如需支持需增编 x86 并按 Office 位数安装。
 4. **安装包与签名**：目前是脚本部署，无 MSI/签名；如需企业分发需补。
