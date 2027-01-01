@@ -17,6 +17,9 @@ public class ClosePromptUI {
   [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int n);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr h, bool altTab);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -68,6 +71,10 @@ function Wait-Dialog([int]$steps = 30) {
 }
 
 function Edit-And-ClickX([IntPtr]$h) {
+  [ClosePromptUI]::ShowWindow($h, 9) | Out-Null
+  # A non-elevated automation process cannot steal focus from an elevated console window
+  # (UIPI foreground lock), so raise our own editor window above all others first.
+  [ClosePromptUI]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x0043) | Out-Null
   for ($i=0; $i -lt 25 -and [ClosePromptUI]::GetForegroundWindow() -ne $h; $i++) {
     [ClosePromptUI]::SwitchToThisWindow($h, $true)
     [ClosePromptUI]::SetForegroundWindow($h) | Out-Null
@@ -76,7 +83,11 @@ function Edit-And-ClickX([IntPtr]$h) {
   Start-Sleep -Seconds 1
   $r = New-Object ClosePromptUI+RECT
   [ClosePromptUI]::GetWindowRect($h, [ref]$r) | Out-Null
-  [ClosePromptUI]::Click([int](($r.Left+$r.Right)/2)+150, [int](($r.Top+$r.Bottom)/2)-50)
+  $cx = [int](($r.Left+$r.Right)/2)
+  $cy = [int](($r.Top+$r.Bottom)/2)
+  # Click in the canvas area (below the toolbar, right of the left palette) so Ctrl+A/Del
+  # reaches the draw.io graph model even when the editor window is smaller than 900x600.
+  [ClosePromptUI]::Click($cx + 100, $cy + 20)
   Start-Sleep -Milliseconds 600
   [System.Windows.Forms.SendKeys]::SendWait('^a')
   Start-Sleep -Milliseconds 400
@@ -100,6 +111,16 @@ function Modify-Until-Prompt($shape) {
     [void](Edit-And-ClickX $h)
     $d = Wait-Dialog 20
     if ($d -ne [IntPtr]::Zero) { return $d }
+  }
+  $fg = [ClosePromptUI]::GetForegroundWindow()
+  $sb = New-Object System.Text.StringBuilder 256
+  [ClosePromptUI]::GetWindowText($fg, $sb, 256) | Out-Null
+  $hNow = Find-OleEditorWindow
+  $rNow = New-Object ClosePromptUI+RECT
+  if ($hNow -ne [IntPtr]::Zero) { [ClosePromptUI]::GetWindowRect($hNow, [ref]$rNow) | Out-Null }
+  Write-Host "DIAG fg=$fg title='$($sb.ToString())' editor=$hNow rect=$($rNow.Left),$($rNow.Top),$($rNow.Right),$($rNow.Bottom)"
+  if ($sb.ToString() -match 'Administrator|PowerShell') {
+    throw 'GUI automation foreground lost (possibly an elevated PowerShell console / UIPI): minimize it or run acceptance in an elevated shell'
   }
   throw 'Save-changes dialog did not appear after modifying diagram and clicking X'
 }

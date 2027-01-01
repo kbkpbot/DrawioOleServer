@@ -16,6 +16,14 @@ $log = Join-Path (Join-Path $env:LOCALAPPDATA 'DrawioOleServer') 'drawio-ole-ser
 $logStart = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
 Invoke-SafeRemove @($netlog, $childOut, $childErr)
 
+# WebView2's CoreWebView2Environment is cached per server process: a DrawioOleServer.exe
+# left running by an earlier test ignores DRAWIO_OLE_NETLOG, so no net-log is written and
+# a stale COM host (PowerPoint /Automation -Embedding) would attach to it instead.
+Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe' OR Name='POWERPNT.EXE'" |
+  Where-Object { $_.CommandLine -match '-Embedding' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 500
+
 # Drives a full insert + activation + save-refresh cycle in a child process while
 # the parent samples TCP connections owned by our WebView2 profile processes.
 @'

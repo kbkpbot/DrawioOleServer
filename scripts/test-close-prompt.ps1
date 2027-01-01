@@ -1,7 +1,15 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $worker = Join-Path $PSScriptRoot 'test-close-prompt-case.ps1'
+function Clear-StaleHosts {
+  Get-CimInstance Win32_Process -Filter "Name='POWERPNT.EXE' OR Name='DrawioOleServer.exe'" |
+    Where-Object { $_.CommandLine -match 'Automation|-Embedding' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Milliseconds 700
+}
+Clear-StaleHosts
 foreach ($case in @('Yes', 'No', 'Cancel')) {
+  Clear-StaleHosts
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = 'powershell.exe'
   $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $worker + '" -Case ' + $case

@@ -90,6 +90,13 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 机器级安装后回归测试
+
+- 三处副本 `out/`、`%LOCALAPPDATA%\DrawioOleServer`、`C:\Program Files\DrawioOleServer` SHA256 一致（`D06168081A0E...`，125952 B）；HKCU / HKLM `verify-registry.ps1` 均 `REGISTRY OK`。
+- 9 个单元测试套件 `ALL PASS`；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（含 Word 缩放、Excel/WPS 插入与保存回流、PowerPoint 编辑传播、离线流量实证、无服务器查看）。
+- `scripts/test-word-edit.ps1` 诊断：编辑器删除图形 + `Ctrl+S` 后无「无法撤消」弹窗，服务端 `SaveStorageNow: wrote 621 chars` → `IPersistStorage.Save fSameAsLoad=1` → `SaveCompleted stg=False` → `SaveToContainerNow hr=0`，编辑器正常关闭；随后 Word COM `SaveAs2` 仍偶发挂起（已知 Word 自动化抖动，由 90 秒 watchdog 兜底）。
+- 回归中修复两处测试环境脆弱性：`verify-offline-traffic.ps1` 启动前清理残留 `-Embedding` 宿主与 `DrawioOleServer.exe`（WebView2 环境按服务器进程缓存，旧进程不读取 `DRAWIO_OLE_NETLOG`）；`test-close-prompt-case.ps1` 提升编辑器窗口层级并在失败时打印前台窗口诊断。注意：若「管理员: Windows PowerShell」处于前台，UIPI 会阻止非提权 GUI 测试抢焦点，需先最小化提权窗口或在提权 shell 中运行验收。
+
 ## 2027-01-01 官方 COM 接口契约审核与整改
 
 - 依据 Microsoft Learn `oleidl.h` / `objidl.h` 逐项核对 16 个接口的 IID、方法顺序、参数封送与返回码，详见 `docs/com-interface-audit.md`。
