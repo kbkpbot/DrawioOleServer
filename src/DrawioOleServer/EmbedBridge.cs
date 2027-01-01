@@ -73,6 +73,17 @@ namespace DrawioOleServer
                         if (save) save.funct(true);
                     }
                 };
+                // Hidden preview host can be laid out at a tiny zoom under DPI scaling
+                // (view.scale=0.01), which makes draw.io's SVG export drop thin, curved
+                // and dashed edges. Reset the view scale to 1 before exporting.
+                window.__oleSetPreviewScale = function(s){
+                    if (__oleUi && __oleUi.editor && __oleUi.editor.graph) {
+                        var g = __oleUi.editor.graph;
+                        g.getView().scale = s;
+                        g.getView().revalidate();
+                        g.refresh();
+                    }
+                };
             };
             window.addEventListener('DOMContentLoaded', __oleInstallHook, true);
             window.addEventListener('load', __oleInstallHook, true);
@@ -201,6 +212,12 @@ namespace DrawioOleServer
         {
             m_svgReady.Reset();
             m_testExportOnly = true;
+            try
+            {
+                Program.WaitPumped(m_webview.ExecuteScriptAsync(
+                    "window.__oleSetPreviewScale && window.__oleSetPreviewScale(1)"));
+            }
+            catch (Exception ex) { Program.LogWrite("SetPreviewScale failed: " + ex.Message); }
             Send(new { action = "export", format = "svg", spinKey = "saving" });
             if (!WaitPumped(m_svgReady, timeoutMs)) throw new TimeoutException("SVG export timed out");
             return m_lastSvg;

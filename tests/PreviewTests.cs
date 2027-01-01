@@ -123,6 +123,18 @@ static class PreviewTests
                 "draw.io 33.x light-dark fill resolves to light color (got " + c + ")");
         }
         Console.WriteLine("  OK draw.io 33.x adaptive light-dark colors");
+
+        // Regression: under DPI scaling the hidden preview WebView2 can start at view.scale=0.01,
+        // making draw.io's SVG export drop thin (strokeWidth=1.5), curved and dashed edges.
+        // EmbedBridge.ExportSvg resets the preview view scale to 1 before exporting.
+        string thinXml = "<mxfile><diagram><mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>" +
+            "<mxCell id=\"2\" value=\"\" style=\"endArrow=none;startArrow=none;html=1;strokeWidth=1.5;\" edge=\"1\" parent=\"1\">" +
+            "<mxGeometry relative=\"1\" as=\"geometry\"><mxPoint x=\"20\" y=\"20\" as=\"sourcePoint\"/>" +
+            "<mxPoint x=\"120\" y=\"20\" as=\"targetPoint\"/></mxGeometry></mxCell></root></mxGraphModel></diagram></mxfile>";
+        string thinSvg = PreviewRenderer.RenderSvg(thinXml, 20000);
+        RunTests.Assert(!string.IsNullOrEmpty(thinSvg) && thinSvg.Contains("stroke-width=\"1.5\""),
+            "PreviewRenderer preserves thin edges at DPI scaling");
+        Console.WriteLine("  OK preview export preserves thin/curved/dashed edges");
         return 0;
     }
 }

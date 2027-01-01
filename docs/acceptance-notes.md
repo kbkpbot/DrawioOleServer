@@ -90,6 +90,13 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 DPI 缩放下预览丢失细线/曲线/虚线（已修复）
+
+- **现象**：与 draw.io Desktop 直接打开 `图1.15_模型火车控制系统.drawio` 对比，pptx/docx 缓存 EMF 中轨道枕木竖线（43 条 `stroke-width=1.5`）、道岔曲线与斜线（`Q` 路径）以及虚线连接线全部缺失，其余图形与文字正常。
+- **根因**：服务器启动时调用 `SetProcessDPIAware()`，隐藏预览 WebView2 在高 DPI 下 `containerSize.width=0`、`graph.view.scale=0.01`；draw.io 33.x `Graph.prototype.getSvg` 用 `F = 1 / view.scale = 100` 导出，导致细线/曲线/虚线路径被省略。对照实验：同一进程去掉 `SetProcessDPIAware()` 时导出 59 条 `<path>`、EMF 62500 B；开启 DPI 感知后仅 8 条 `<path>`、EMF 49144 B。
+- **修复**：`EmbedBridge` 注入只读钩子 `window.__oleSetPreviewScale`，`ExportSvg` 导出前执行 `__oleSetPreviewScale(1)` 将隐藏预览视图缩放重置为 1 并 `revalidate/refresh`；`PreviewTests` 新增细线边回归断言。
+- **验证**：`图1.15_模型火车控制系统.drawio` 插入 PowerPoint 缓存 EMF 由 49144 B 增至 **62500 B**，枕木、道岔曲线与虚线全部恢复，与 draw.io Desktop 目视一致；9 套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`。
+
 ## 2027-01-01 v1.3.1 发布
 
 - tag `v1.3.1`，GitHub Release「v1.3.1 — 修复 draw.io 33.x 预览自适应色变黑」，附带 `DrawioOleServer-v1.3.1-win-x64.zip`。
