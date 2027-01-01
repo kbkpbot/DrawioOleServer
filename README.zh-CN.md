@@ -31,7 +31,7 @@
 
 ## 从 Release ZIP 安装（推荐）
 
-从 [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.2.0) 下载 `DrawioOleServer-v1.2.0-win-x64.zip`，解压后运行：
+从 [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.3.0) 下载 `DrawioOleServer-v1.3.0-win-x64.zip`，解压后运行：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
@@ -63,7 +63,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-registry.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 ```
 
-本地生成发行 ZIP：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.2.0`。
+本地生成发行 ZIP：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.0`。
 
 `register.ps1` 在注册前备份已有的 `.drawio` 文件关联，卸载时原样恢复。
 

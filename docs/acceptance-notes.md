@@ -90,6 +90,11 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 v1.3.0 发布
+
+- tag `v1.3.0`，GitHub Release「v1.3.0 — 内置 draw.io 33.0.9」，附带 `DrawioOleServer-v1.3.0-win-x64.zip`（含 33.0.9 webapp）。
+- 中英文 README 与 `docs/AGENT-HANDOVER.md` 下载链接/打包命令同步至 v1.3.0。
+
 ## 2027-01-01 内置 draw.io 升级至 33.0.9
 
 - 官方最新稳定版 `jgraph/drawio` / `jgraph/drawio-desktop` v33.0.9（2026-12-23/24）；下载 `draw.io-33.0.9-windows.zip`（183701726 B，SHA256 `699fe8b0755f94979fc12f160faba1421e663ee4f7c67bcff08366a2b3c1d60b`），解包 `resources/app.asar` 内 `drawio/src/main/webapp`（2915 文件、74.26 MB）。
