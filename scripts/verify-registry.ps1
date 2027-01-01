@@ -12,7 +12,7 @@ $checks = @(
   @{ P = "CLSID\$clsid\ProgID"; N = '(default)'; V = 'DrawioOle.Document' },
   @{ P = "CLSID\$clsid\Insertable"; N = '(default)'; V = '' },
   @{ P = "CLSID\$clsid\MiscStatus"; N = '(default)'; V = '0' },
-  @{ P = "CLSID\$clsid\MiscStatus\1"; N = '(default)'; V = '655377' },
+  @{ P = "CLSID\$clsid\MiscStatus\1"; N = '(default)'; V = '655376' },
   @{ P = "CLSID\$clsid"; N = 'DefaultExtension'; V = '.drawio,Draw.io Diagram (.drawio)' },
   @{ P = "CLSID\$clsid\AuxUserType"; N = '2'; V = 'Draw.io' },
   @{ P = "CLSID\$clsid\AuxUserType"; N = '3'; V = 'Draw.io Diagram' },

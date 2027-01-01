@@ -7,7 +7,7 @@
 | 项目 | 结果 |
 | --- | --- |
 | 依赖准备与构建 | 解包 draw.io webapp v24.2.5；6 个 vendor DLL 版本匹配（`System.Memory 4.0.1.2`、`Unsafe 4.0.4.1`）；`DrawioOleServer.exe` 编译为 x64 winexe |
-| 注册校验 | 2026-12-30 基线 13 项；当前 22 项（含 `InprocHandler32=ole32.dll`、`MiscStatus\1=655377`、`DrawioOle.Document\Insertable` 与 `protocol\StdFileEditing`、`Verb\0/\1`） |
+| 注册校验 | 2026-12-30 基线 13 项；当前 22 项（含 `InprocHandler32=ole32.dll`、`MiscStatus\1=655376`、`DrawioOle.Document\Insertable` 与 `protocol\StdFileEditing`、`Verb\0/\1`） |
 | COM 契约 | 7 个 OLE 接口查询、`OleCreate`、`CF_ENHMETAFILE`（4412 字节真矢量 EMF）全部通过 |
 | 存储与预览 | `DiagramData` 序列化往返；SVG.NET 预处理 `<foreignObject>` 后输出 4412 字节矢量 EMF，`preview-check.png` 目视确认圆角矩形与文字；PNG 回退 6120 字节 |
 | STA/编辑器 | `RunOnSta` STA 线程直接执行无自锁；独立窗口经 `SetVirtualHostNameToFolderMapping` 加载本地 webapp，embed 协议 `init → load → export(svg) → export(png)` 完整跑通 |
@@ -89,3 +89,10 @@
 - **健壮性修复**：`IPersistFile::Save`/`GetCurFile` 对 `m_curFile` 的读写加 `m_sync` 锁（OLE 调用落在 MTA RPC 线程）；`EditorWindow.SharedEnvironment` 在 `CreateAsync` 失败时清空 `s_envTask`，允许后续激活重试 WebView2 初始化，避免永久卡在 faulted task。
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
+
+## 2027-01-01 Word 预览缩放修复
+
+- **现象**：Word 中插入 `DrawioOle.Document` 后，`InlineShape.Width/Height` 赋值无效，VML `style` 固定为 `width:67.5pt;height:22.5pt`，无法缩放预览图。
+- **根因**：`MiscStatus\1=655377` 含 `OLEMISC_RECOMPOSEONRESIZE (0x1)`；Word 将该位解释为「对象按自身首选尺寸重绘」，因而在缩放请求时重新向服务器取 `CF_ENHMETAFILE` 并重置回原始尺寸。Word 在每次设置 Width/Height 时确实发起 `IDataObject::GetData(cf=14)` 可佐证。
+- **修复**：从 `GetMiscStatus` 与 `register.ps1`/`verify-registry.ps1` 移除该位，改为 `MiscStatus\1=655376`（`INSERTABLE | SIMPLEFRAME | CANTLINKINSIDE`）；`ComBoundaryTests` 同步更新断言。
+- **验证**：`scripts/test-word-resize.ps1` 实测 `400×240 pt` 缩放成功并持久化到 `word/document.xml`（EMF 4412 B 矢量预览保留）；9 套件 `ALL PASS`；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（PowerPoint/WPS 无回归）。

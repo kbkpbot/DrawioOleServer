@@ -118,9 +118,9 @@ namespace DrawioOleServer
             // oleidl.h: DV_E_DVASPECT for an unsupported aspect (MiscStatus is only
             // registered for DVASPECT_CONTENT == 1 in scripts/register.ps1).
             if (dwAspect != Native.DVASPECT_CONTENT) { pdwStatus = 0; return Native.DV_E_ASPECT; }
-            // Keep in sync with MiscStatus\1 in scripts/register.ps1 (655377).
+            // Keep in sync with MiscStatus\1 in scripts/register.ps1 (655376).
             pdwStatus = Native.OLEMISC_INSERTABLE | Native.OLEMISC_SIMPLEFRAME |
-                Native.OLEMISC_CANTLINKINSIDE | Native.OLEMISC_RECOMPOSEONRESIZE;
+                Native.OLEMISC_CANTLINKINSIDE;
             return Native.S_OK;
         }
         public int SetColorScheme(IntPtr pLogpal) { return Native.S_OK; }

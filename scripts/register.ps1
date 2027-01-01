@@ -117,7 +117,9 @@ if ($Unregister) {
   Set-Reg "CLSID\$clsid\Insertable" '(default)' ''
   # 131089 | OLEMISC_INSERTABLE (0x80000): exposes the class in Office's Insert Object list.
   Set-Reg "CLSID\$clsid\MiscStatus" '(default)' '0'
-  Set-Reg "CLSID\$clsid\MiscStatus\1" '(default)' '655377'
+  # 655376 = INSERTABLE | SIMPLEFRAME | CANTLINKINSIDE (no RECOMPOSEONRESIZE:
+  # Word locks InlineShape size when that bit is present).
+  Set-Reg "CLSID\$clsid\MiscStatus\1" '(default)' '655376'
   Set-Reg "CLSID\$clsid\DefaultIcon" '(default)' "$exe,0"
   Set-Reg "CLSID\$clsid" 'DefaultExtension' '.drawio,Draw.io Diagram (.drawio)'
   Set-Reg "CLSID\$clsid\AuxUserType" '2' 'Draw.io'

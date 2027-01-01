@@ -49,7 +49,7 @@
 - CLSID `{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}`，ProgID `DrawioOle.Document`，持久处理器 `{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}`。
 - `InprocHandler32 = ole32.dll` **必须注册**：缺失时 `OleCreate`/Office 插入报 `REGDB_E_CLASSNOTREG`，而 `CoCreateInstance` 却成功，极难排查。
 - `.drawio` 的 `PersistentHandler` + `PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}` 让 Office/WPS「由文件创建」调用我们的 `IPersistFile`；否则变成通用 `Package` 图标对象。
-- `MiscStatus = 0`、`MiscStatus\1 = 655377`（含 `OLEMISC_INSERTABLE 0x80000`，不含就地激活标志），`Verb\0=&Edit`、`Verb\1=&Open`，`Insertable`、`DefaultIcon`（用 draw.io favicon），`AuxUserType\2/3`、`DefaultExtension`、Implemented Categories `{000C0118-...}`。
+- `MiscStatus = 0`、`MiscStatus\1 = 655376`（`OLEMISC_INSERTABLE | OLEMISC_SIMPLEFRAME | OLEMISC_CANTLINKINSIDE`，不含就地激活标志，也不含 `OLEMISC_RECOMPOSEONRESIZE`），`Verb\0=&Edit`、`Verb\1=&Open`，`Insertable`、`DefaultIcon`（用 draw.io favicon），`AuxUserType\2/3`、`DefaultExtension`、Implemented Categories `{000C0118-...}`。**必须不设 `OLEMISC_RECOMPOSEONRESIZE (0x1)`**：Word 见此位会把 OLE 对象当作固定尺寸重绘，忽略 `InlineShape.Width/Height` 缩放；去掉后 Word 预览可自由缩放且 PowerPoint/WPS 不受影响（`scripts/test-word-resize.ps1` 回归）。
 - 要进入 Office「插入 → 对象 → 新建」列表，须 HKLM 机器级注册，并在 **ProgID 直接子项** `DrawioOle.Document` 下注册 `Insertable`、`DocObject=0`、`protocol\StdFileEditing\server`/`verb\0`；仅 CLSID 子项不会列出。`install.ps1 -Machine` 支持 `-Dest` 指定任意盘符，`register.ps1` 支持 `-ExePath`。
 - 设置注册表默认值必须用 `[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(...).SetValue('', ...)`；PowerShell `Set-ItemProperty -Name '(default)'` 在新键上会静默失败，`reg add` 解析引号和空值也有坑。
 

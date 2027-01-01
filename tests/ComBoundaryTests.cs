@@ -204,10 +204,12 @@ static class ComBoundaryTests
         RunTests.Assert(ole.GetMiscStatus(2, out status) == Native.DV_E_ASPECT && status == 0,
             "GetMiscStatus rejects non-content aspect");
         RunTests.Assert(ole.GetMiscStatus(0, out status) == Native.DV_E_ASPECT, "GetMiscStatus rejects aspect 0");
+        // OLEMISC_RECOMPOSEONRESIZE is intentionally excluded: Word treats it as a
+        // fixed-extent recompose hint and refuses InlineShape.Width/Height changes.
         RunTests.Assert(ole.GetMiscStatus(Native.DVASPECT_CONTENT, out status) == Native.S_OK &&
             status == (Native.OLEMISC_INSERTABLE | Native.OLEMISC_SIMPLEFRAME |
-                       Native.OLEMISC_CANTLINKINSIDE | Native.OLEMISC_RECOMPOSEONRESIZE),
-            "GetMiscStatus returns registered flags");
+                       Native.OLEMISC_CANTLINKINSIDE),
+            "GetMiscStatus returns registered flags without RECOMPOSEONRESIZE");
 
         Guid clsid;
         RunTests.Assert(ole.GetUserClassID(out clsid) == Native.S_OK && clsid == Program.CLSID,
