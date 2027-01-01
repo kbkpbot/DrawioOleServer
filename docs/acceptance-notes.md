@@ -90,6 +90,11 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 v1.3.1 发布
+
+- tag `v1.3.1`，GitHub Release「v1.3.1 — 修复 draw.io 33.x 预览自适应色变黑」，附带 `DrawioOleServer-v1.3.1-win-x64.zip`。
+- 中英文 README 与 `docs/AGENT-HANDOVER.md` 下载链接/打包命令同步至 v1.3.1。
+
 ## 2027-01-01 draw.io 33.x 自适应色导致预览变黑（已修复）
 
 - **现象**：在 PowerPoint / WPS 文字中由文件插入 `图1.15_模型火车控制系统.drawio` 时，白色/浅灰填充的形状全部渲染为纯黑，文字与边框丢失；`pptx` 与 `docx` 中缓存 EMF 均受影响。
