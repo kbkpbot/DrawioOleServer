@@ -66,7 +66,16 @@ namespace DrawioOleServer
             else return Native.DV_E_FORMATETC;
             return (f.tymed & supported) != 0 ? Native.S_OK : Native.DV_E_TYMED;
         }
-        public int GetCanonicalFormatEtc(ref Native.FORMATETC f, out Native.FORMATETC o) { o = f; return 0x00040170 /*DATA_S_SAMEFORMATETC*/; }
+        public int GetCanonicalFormatEtc(ref Native.FORMATETC f, out Native.FORMATETC o)
+        {
+            // objidl.h: for data objects with no device-specific rendering, copy the input
+            // FORMATETC, set ptd = NULL and return DATA_S_SAMEFORMATETC (0x00040130).
+            // The previous return value 0x00040170 is CACHE_S_FORMATETC_NOTSUPPORTED.
+            o = f;
+            o.ptd = IntPtr.Zero;
+            Program.LogWrite("IDataObject.GetCanonicalFormatEtc cf=" + f.cfFormat + " in.ptd=" + f.ptd + " tymed=" + f.tymed);
+            return Native.DATA_S_SAMEFORMATETC;
+        }
         public int SetData(ref Native.FORMATETC f, ref Native.STGMEDIUM m, int release) { return Native.E_NOTIMPL; }
 
         public static short EmbeddedClipboardFormat

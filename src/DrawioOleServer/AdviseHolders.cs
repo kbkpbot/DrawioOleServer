@@ -94,12 +94,17 @@ namespace DrawioOleServer
             IAdviseSink sink, out uint cookie)
         {
             cookie = 0;
-            if (sink == null || fmt.lindex != -1)
-                return Native.E_INVALIDARG;
+            if (sink == null) return Native.E_INVALIDARG;
+            if (fmt.lindex != -1) return Native.DV_E_LINDEX;
+            // pformatetc is an [in] parameter: its ptd (DVTARGETDEVICE*) only lives for the
+            // duration of this call. Storing it would make a later OnDataChange marshal a
+            // dangling pointer through RPC (heap corruption in rpcrt4!NdrOleFree).
+            Native.FORMATETC stored = fmt;
+            stored.ptd = IntPtr.Zero;
             lock (m_entries)
             {
                 cookie = m_next++;
-                m_entries[cookie] = new Entry { Fmt = fmt, Advf = advf, Sink = sink };
+                m_entries[cookie] = new Entry { Fmt = stored, Advf = advf, Sink = sink };
             }
             // Defer PRIMEFIRST delivery off the RPC call stack: Word's IAdviseSink::OnDataChange
             // can re-enter OLE while DAdvise is still executing and reject nested calls.
@@ -154,7 +159,11 @@ namespace DrawioOleServer
                 if (deliver)
                 {
                     try { entry.Sink.OnDataChange(ref fmt, ref med); }
-                    catch { Native.ReleaseStgMedium(ref med); }
+                    // IAdviseSink::OnDataChange Remarks: "Since the caller owns the medium,
+                    // the advise sink should not free it." The caller (we) must release it,
+                    // on both success and failure paths; previously the success path leaked
+                    // the HENHMETAFILE/HGLOBAL returned by GetData.
+                    finally { Native.ReleaseStgMedium(ref med); }
                 }
             }
             catch (Exception ex) { Program.LogWrite("DataAdviseHolder notify failed: " + ex.Message); }

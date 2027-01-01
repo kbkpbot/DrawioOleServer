@@ -66,7 +66,7 @@ function Invoke-TestSuite([string[]]$exeArgs, [int]$timeoutSec = 180) {
       $p.Kill()
       $p.WaitForExit(5000) | Out-Null
       Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" |
-        Where-Object { $before -notcontains $_.ProcessId -and $_.ExecutablePath -like "$root\out\*" } |
+        Where-Object { $before -notcontains $_.ProcessId } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
       throw "Test timeout after ${timeoutSec}s: $($exeArgs -join ' ')"
     }

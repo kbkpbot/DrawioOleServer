@@ -9,24 +9,26 @@ namespace DrawioOleServer
     public sealed class EnumFormatEtcImpl : IEnumFORMATETC
     {
         readonly Native.FORMATETC[] m_items = {
-            new Native.FORMATETC { cfFormat = Native.CF_ENHMETAFILE, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_ENHMF },
-            new Native.FORMATETC { cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_MFPICT },
-            new Native.FORMATETC { cfFormat = Native.CF_UNICODETEXT, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_HGLOBAL },
-            new Native.FORMATETC { cfFormat = DrawioOleObject.EmbeddedClipboardFormat, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_HGLOBAL },
-            new Native.FORMATETC { cfFormat = DrawioOleObject.ObjectDescriptorClipboardFormat, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_HGLOBAL }
+            new Native.FORMATETC { cfFormat = Native.CF_ENHMETAFILE, dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = Native.TYMED_ENHMF },
+            new Native.FORMATETC { cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = Native.TYMED_MFPICT },
+            new Native.FORMATETC { cfFormat = Native.CF_UNICODETEXT, dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = Native.TYMED_HGLOBAL },
+            new Native.FORMATETC { cfFormat = DrawioOleObject.EmbeddedClipboardFormat, dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = Native.TYMED_HGLOBAL },
+            new Native.FORMATETC { cfFormat = DrawioOleObject.ObjectDescriptorClipboardFormat, dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = Native.TYMED_HGLOBAL }
         };
         int m_index;
         public EnumFormatEtcImpl() { }
         EnumFormatEtcImpl(int index) { m_index = index; }
-        public int Next(uint celt, IntPtr rgelt, out uint fetched)
+        public int Next(uint celt, IntPtr rgelt, IntPtr pceltFetched)
         {
-            fetched = 0;
+            uint fetched = 0;
             int size = Marshal.SizeOf(typeof(Native.FORMATETC));
             while (fetched < celt && m_index < m_items.Length)
             {
                 Marshal.StructureToPtr(m_items[m_index++], new IntPtr(rgelt.ToInt64() + fetched * size), false);
                 fetched++;
             }
+            // IEnumFORMATETC::Next explicitly allows pceltFetched == NULL when celt == 1.
+            if (pceltFetched != IntPtr.Zero) Marshal.WriteInt32(pceltFetched, (int)fetched);
             return fetched == celt ? Native.S_OK : Native.S_FALSE;
         }
         public int Skip(uint celt)
@@ -50,15 +52,17 @@ namespace DrawioOleServer
         int m_index;
         public EnumOleVerbImpl() { }
         EnumOleVerbImpl(int index) { m_index = index; }
-        public int Next(uint celt, IntPtr rgelt, out uint fetched)
+        public int Next(uint celt, IntPtr rgelt, IntPtr pceltFetched)
         {
-            fetched = 0;
+            uint fetched = 0;
             int size = Marshal.SizeOf(typeof(Native.OLEVERB));
             while (fetched < celt && m_index < m_items.Length)
             {
                 Marshal.StructureToPtr(m_items[m_index++], new IntPtr(rgelt.ToInt64() + fetched * size), false);
                 fetched++;
             }
+            // IEnumOLEVERB::Next explicitly allows pceltFetched == NULL when celt == 1.
+            if (pceltFetched != IntPtr.Zero) Marshal.WriteInt32(pceltFetched, (int)fetched);
             return fetched == celt ? Native.S_OK : Native.S_FALSE;
         }
         public int Skip(uint celt)

@@ -31,10 +31,10 @@ function Test-OwnedAssoc {
 }
 
 function Backup-DrawioAssoc {
-  # Keep the earliest backup only while the current association is still ours.
-  # If the user installed draw.io Desktop (or otherwise changed .drawio),
-  # refresh the backup so unregister restores their latest choice.
-  if ((Test-Path $backup) -and (Test-OwnedAssoc)) { return }
+  # If the association already points at this server, keep an existing real
+  # backup; if there is none, there is no user state to preserve (unregister's
+  # no-backup path removes only values owned by this server).
+  if (Test-OwnedAssoc) { return }
   $keyPath = Join-Path $hiveRoot '.drawio'
   $k = $hive.OpenSubKey($keyPath)
   $state = [ordered]@{ existed = ($null -ne $k); default = $null; persistentHandler = $null }
@@ -89,6 +89,19 @@ if ($Unregister) {
   Restore-DrawioAssoc
 } else {
   Backup-DrawioAssoc
+  # Windows caches the per-user LocalServer32 path: after the value changes, COM keeps
+  # launching the old executable until the key is deleted or the machine reboots.
+  # Deleting the owned CLSID key tree before re-creating it drops that cached entry.
+  $clsKey = Join-Path $hiveRoot "CLSID\$clsid"
+  $existing = $hive.OpenSubKey((Join-Path $clsKey 'LocalServer32'))
+  $oldExe = $null
+  if ($null -ne $existing) {
+    $oldExe = $existing.GetValue('', $null)
+    $existing.Close()
+  }
+  if ($null -ne $oldExe -and $oldExe -ne $exe) {
+    try { $hive.DeleteSubKeyTree($clsKey, $false) } catch { }
+  }
   Set-Reg "CLSID\$clsid" '(default)' 'Draw.io Diagram'
   Set-Reg "CLSID\$clsid\LocalServer32" '(default)' $exe
   Set-Reg "CLSID\$clsid\InprocHandler32" '(default)' 'ole32.dll'

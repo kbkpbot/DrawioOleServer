@@ -163,11 +163,22 @@ namespace DrawioOleServer
                         Directory.CreateDirectory(userData);
                         var options = new CoreWebView2EnvironmentOptions();
                         options.Language = EditorLanguage.SystemCultureName;
+                        // Chromium's GPU-process sandbox needs a LowBox/sandboxed launch that
+                        // some Windows 10 / driver combinations reject with STATUS_ACCESS_DENIED
+                        // (0xC0000022). The browser then logs "GPU process exited unexpectedly"
+                        // nine times and fast-fails: the editor page and the hidden preview
+                        // WebView stay blank while every load waits for its timeout. Keeping
+                        // the renderer/utility sandboxes intact and only relaxing the GPU
+                        // process sandbox makes WebView2 work on those machines as well.
+                        string args = "--disable-gpu-sandbox";
+                        string extraArgs = Environment.GetEnvironmentVariable("DRAWIO_OLE_BROWSER_ARGS");
+                        if (!string.IsNullOrEmpty(extraArgs))
+                            args = extraArgs;
                         string netlog = Environment.GetEnvironmentVariable("DRAWIO_OLE_DIAG") == "1"
                             ? Environment.GetEnvironmentVariable("DRAWIO_OLE_NETLOG") : null;
                         if (!string.IsNullOrEmpty(netlog))
-                            options.AdditionalBrowserArguments =
-                                "--log-net-log=\"" + netlog + "\" --net-log-capture-mode=Default";
+                            args += " --log-net-log=\"" + netlog + "\" --net-log-capture-mode=Default";
+                        options.AdditionalBrowserArguments = args;
                         s_envTask = CoreWebView2Environment.CreateAsync(null, userData, options);
                     }
                     task = s_envTask;

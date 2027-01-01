@@ -34,6 +34,9 @@ namespace DrawioOleServer
         public int Unfreeze(uint a) { return Native.S_OK; }
         public int SetAdvise(uint aspects, uint advf, IntPtr pAdvSink)
         {
+            // DVASPECT is a bitmask; only content rendering is supported. A NULL pAdvSink
+            // deletes the existing connection (callers may pass aspects == 0 for that).
+            if (pAdvSink != IntPtr.Zero && (aspects & Native.DVASPECT_CONTENT) == 0) return Native.DV_E_ASPECT;
             if ((advf & Native.ADVF_NODATA) != 0) return Native.E_INVALIDARG;
             IAdviseSink sink = pAdvSink != IntPtr.Zero
                 ? (IAdviseSink)Marshal.GetObjectForIUnknown(pAdvSink) : null;
@@ -41,7 +44,9 @@ namespace DrawioOleServer
             lock (m_sync)
             {
                 old = m_viewAdviseSink;
-                m_viewAdviseSink = sink != null && (advf & Native.ADVF_ONLYONCE) == 0 ? sink : null;
+                // Keep ADVF_ONLYONCE sinks too: the first (and only) notification may be a
+                // later view change, not just the immediate ADVF_PRIMEFIRST callback.
+                m_viewAdviseSink = sink;
                 m_viewAdviseAspect = sink != null ? aspects : 0;
                 m_viewAdviseFlags = sink != null ? advf : 0;
             }
@@ -50,19 +55,40 @@ namespace DrawioOleServer
             {
                 try { sink.OnViewChange(aspects, -1); }
                 catch (Exception ex) { Program.LogWrite("Prime OnViewChange failed: " + ex.Message); }
+                if ((advf & Native.ADVF_ONLYONCE) != 0)
+                {
+                    // ADVF_ONLYONCE: the connection is destroyed after the first notification.
+                    IAdviseSink pending;
+                    lock (m_sync)
+                    {
+                        pending = object.ReferenceEquals(m_viewAdviseSink, sink) ? m_viewAdviseSink : null;
+                        if (pending != null) { m_viewAdviseSink = null; m_viewAdviseAspect = 0; m_viewAdviseFlags = 0; }
+                    }
+                    ReleaseCom(pending);
+                }
             }
-            if ((advf & Native.ADVF_ONLYONCE) != 0) ReleaseCom(sink);
             Program.LogWrite("IViewObject2.SetAdvise aspects=" + aspects + " advf=" + advf + " sink=" + (sink != null));
             return Native.S_OK;
         }
-        public int GetAdvise(out uint aspects, out uint advf, out IntPtr pAdvSink)
+        public int GetAdvise(IntPtr pAspects, IntPtr pAdvf, IntPtr ppAdvSink)
         {
             IAdviseSink sink;
+            uint aspects, advf;
             lock (m_sync) { aspects = m_viewAdviseAspect; advf = m_viewAdviseFlags; sink = m_viewAdviseSink; }
-            pAdvSink = sink != null ? Marshal.GetIUnknownForObject(sink) : IntPtr.Zero;
+            // oleidl.h: pAspects, pAdvf and ppAdvSink may each be NULL when the caller does
+            // not want that value. Writing through a NULL out pointer would crash the server.
+            if (pAspects != IntPtr.Zero) Marshal.WriteInt32(pAspects, (int)aspects);
+            if (pAdvf != IntPtr.Zero) Marshal.WriteInt32(pAdvf, unchecked((int)advf));
+            if (ppAdvSink != IntPtr.Zero)
+                Marshal.WriteIntPtr(ppAdvSink, sink != null ? Marshal.GetIUnknownForObject(sink) : IntPtr.Zero);
             return Native.S_OK;
         }
-        public int GetExtent(uint dwDrawAspect, int lindex, IntPtr ptd, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
+        public int GetExtent(uint dwDrawAspect, int lindex, IntPtr ptd, out Native.SIZE psizel)
+        {
+            if (dwDrawAspect != Native.DVASPECT_CONTENT) { psizel = new Native.SIZE(); return Native.DV_E_ASPECT; }
+            lock (m_sync) psizel = m_extent;
+            return Native.S_OK;
+        }
 
     }
 }

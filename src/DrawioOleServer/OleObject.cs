@@ -191,7 +191,11 @@ namespace DrawioOleServer
                 viewSink = m_viewAdviseSink;
                 viewAdvf = m_viewAdviseFlags;
                 if (viewSink != null && (viewAdvf & Native.ADVF_ONLYONCE) != 0)
+                {
                     m_viewAdviseSink = null;
+                    m_viewAdviseAspect = 0;
+                    m_viewAdviseFlags = 0;
+                }
                 site = m_site;
                 layoutPending = m_layoutPending;
                 m_layoutPending = false;

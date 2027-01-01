@@ -2,7 +2,7 @@
 
 > 面向接手本项目的智能体。目标是先建立正确的操作边界，再动手改代码。
 > 详细技术原理、踩坑史与决策依据见 `docs/HANDOVER.md`；需求权威来源见 `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md`。
-> 最后更新：2027-01-01，基线提交 `948de40`（已推送到 `origin/main`）。
+> 最后更新：2027-01-01（边界/COM 契约测试扩充、Word 崩溃根因修复、WebView2 GPU 沙箱兼容开关）。
 
 ## 1. 一分钟概览
 
@@ -13,7 +13,8 @@
 - 分支 `main`，`origin = git@github.com:kbkpbot/DrawioOleServer.git`；已发布 GitHub Release `v1.0.0`（含 `DrawioOleServer-v1.0.0-win-x64.zip`），后续修复持续推送至 `main`。
 - 最近提交：`4551e23`（补齐 ProgID 级 Insertable/StdFileEditing 注册项，使对象进入 PowerPoint 插入列表）、`04ea823`（编辑器按屏幕工作区自适应大小）、`948de40`（`install.ps1` 支持 `-Dest` 任意盘符）、`b75eb80`（懒加载矢量预览与 OLE 激活规范改进）、`0e84f1b`（点 X 修改确认 + 32 语言）。
 - `.gitignore` 忽略 `vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`*.docx`、`.workbuddy/`，由脚本生成或用户放置，**不要提交**。
-- **验证边界**：完整 `scripts/acceptance.ps1` 已通过（`ACCEPTANCE PASS`，含 PowerPoint/WPS 集成、关闭重开、真实点 X 与保存确认是/否/取消、无服务器查看、Chromium net-log 离线流量实证）；7 个单元测试套件 `ALL PASS`；`verify-offline.ps1` 通过；机器级安装后 PowerPoint「插入 → 对象 → 新建」列表出现 `Draw.io Diagram` 且可新建默认对象。**Word 可打开含本对象的 `.docx` 并显示矢量预览，但 Word 自身的插入/激活 OLE 仍失败**（详见 `docs/HANDOVER.md` §6）。
+- **验证边界（2027-01-01）**：9 个单元测试套件 `ALL PASS`（`ComContract`、`ComBoundaryTests`、`BoundaryTests`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`EditPropagationTests`）；Word 插入/激活已通过（根因是 `IDataObject::GetCanonicalFormatEtc` 返回 `DATA_S_SAMEFORMATETC` 时未把 `ptd` 置 NULL，导致 RPC 编组器释放悬空 `DVTARGETDEVICE*`、服务器 `0xc0000374`）；早期 `acceptance.ps1` 的 `ACCEPTANCE PASS` 记录见 `docs/acceptance-notes.md`，本轮修复后尚未重跑 Office/WPS 全量验收。
+- **WebView2 GPU 沙箱**：`EditorWindow.SharedEnvironment` 现在固定追加 `--disable-gpu-sandbox`。部分 Win10 + 显卡驱动组合下 GPU 进程的沙箱启动被系统拒绝（`0xC0000022`），Chromium 重试 9 次后 `FATAL: GPU process isn't usable` 并主动 `int 3`，表现为**编辑器窗口一片空白**且隐藏预览 WebView 15 秒超时。排查时可用环境变量 `DRAWIO_OLE_BROWSER_ARGS` 覆盖全部附加参数（如 `--no-sandbox` 对照），`DRAWIO_OLE_DIAG=1` + `DRAWIO_OLE_BROWSER_ARGS="--enable-logging --v=1"` 会在 `%TEMP%\drawio-ole-server-wv2-<pid>\EBWebView\chrome_debug.log` 留下浏览器日志。
 
 ## 2. 接手后的阅读顺序
 
@@ -30,6 +31,7 @@
 - `InprocHandler32 = ole32.dll` 必须注册；缺失时 `OleCreate`/Office 插入报 `REGDB_E_CLASSNOTREG`，但 `CoCreateInstance` 仍成功，极难排查。
 - `.drawio` 的 `PersistentHandler` + `PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}` 让 Office/WPS「由文件创建」走 `IPersistFile`。
 - 要让对象出现在 Office「插入 → 对象 → 新建」列表：① 必须 **HKLM 机器级注册**（`install.ps1 -Machine`，可用 `-Dest` 指定任意盘符）；② 必须在 **ProgID 直接子项** `DrawioOle.Document` 下注册 `Insertable`、`DocObject=0`、`protocol\StdFileEditing\server`/`verb\0`；仅写 CLSID 子项不会出现在列表（MSDN `OleUIInsertObject` / `Protocol\StdFileEditing`）。`register.ps1` 接受 `-ExePath`，`install.ps1` 传入实际安装路径。
+- **HKLM 优先于 HKCU**：只要机器级 CLSID 注册存在，COM 激活就启动 `C:\Program Files\DrawioOleServer\DrawioOleServer.exe`，即使 HKCU 的 `LocalServer32` 指向更新的 `%LOCALAPPDATA%` 安装副本也不会生效（实测：移走 `out\DrawioOleServer.exe` 后激活仍走 Program Files）。`install.ps1` 非 `-Machine` 安装检测到 HKLM 注册时会打印警告；更新代码后必须用管理员重跑 `install.ps1 -Machine`。另：修改 HKCU `LocalServer32` 后系统会缓存旧路径，重启前仍可能启动旧 exe；删除 HKCU 的 CLSID 键会清掉该缓存。
 - 写注册表默认值必须用 `[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(...).SetValue('', ...)`；`Set-ItemProperty -Name '(default)'` 在新键上静默失败。
 - `register.ps1` 首次注册前备份 `.drawio` 原关联到 `%LOCALAPPDATA%\DrawioOleServerAssoc\`，用户改动关联后刷新备份，反注册按备份精确恢复。**禁止直接 `Remove-Item "$base\.drawio" -Recurse`**，那会删除用户原有 draw.io Desktop 关联。
 
@@ -55,6 +57,7 @@
 - 随包依赖缺一不可：`Svg.dll` 3.4.8 (MS-PL)、`ExCSS.dll` 4.2.3、`System.Memory.dll` 4.0.1.2、`System.Runtime.CompilerServices.Unsafe.dll` 4.0.4.1、`System.Numerics.Vectors.dll` 4.1.4.0。缺 `System.Numerics.Vectors` 时 `SvgUnitConverter.Parse` 静默失败，带小数坐标的 `<rect>` 全变 0 导致填充丢失；`PreviewSelfCheck` 启动自检。
 - `IDataObject` 同时提供 `CF_ENHMETAFILE`（真矢量 EMF）与 `CF_METAFILEPICT`（EMF GDI 记录重放为 WMF）；PowerPoint/WPS 保存刷新预览实际请求 `CF_METAFILEPICT`，只给 cf=14 不会更新 `ppt/media/image*.emf`。
 - 每个服务器进程独立 WebView2 user-data 目录 `%TEMP%\drawio-ole-server-wv2-<pid>`；启动与退出时 `Program.CleanupWebView2Temp()` 清理本进程及 owner pid 已退出的陈旧目录。
+- `EditorWindow.SharedEnvironment` 固定追加 `--disable-gpu-sandbox`（`DRAWIO_OLE_BROWSER_ARGS` 可整体覆盖，供诊断）。原因：Win10 19044 + AMD 驱动 + WebView2 159 实测 GPU 进程沙箱启动被拒（`0xC0000022`），`chrome_debug.log` 连续 9 次 `GPU process exited unexpectedly` 后 `FATAL: GPU process isn't usable`，浏览器进程 `int 3` 自毁（Crashpad 转储异常码 `0x80000003`），编辑器和隐藏预览全空白/超时；`--disable-gpu` 无效（GPU 进程照样启动），仅 `--disable-gpu-sandbox` 或 `--no-sandbox` 有效，取前者以保留渲染器/实用进程沙箱。
 
 ### 3.5 资源与内存防线
 改动涉及以下路径时务必保持释放配对：`OfflineWebView.Detach()` + `EmbedBridge.Dispose()` 解绑事件与释放 3 个 `ManualResetEventSlim`；`QueueControllerClose` 排空 Controller；`OleObject.SetSite`/`Unadvise`/`MarkClosed` 释放 COM 引用；`PreviewConverter.CreateEmfBytes`/`EmfToWmf`/`BuildMetafilePict` 与 `OleObject.AllocGlobal` 在异常路径释放 HDC/HEMF/HGLOBAL；`Log` 使用进程内锁 + 跨进程命名 Mutex `Local\DrawioOleServerLog` 与 2 MB 轮转；`BuildClipboardStorageBytes` finally 删临时文件；`scripts/_test-run.ps1` 超时后清理 Tests.exe 及新启动的服务器进程。
@@ -114,11 +117,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Ve
 
 ## 6. 验证基线与待办
 
-已验证（最新）：完整 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（7 个测试套件 `ALL PASS`，含 `EditPropagationTests` 增删改回流、`test-close-prompt.ps1` 点 X 是/否/取消三用例、PowerPoint/WPS 集成、关闭重开、无服务器查看）；`verify-offline.ps1` 与 `verify-offline-traffic.ps1`（Chromium net-log 实证零外部内容请求）；`.drawio` 关联备份/恢复；机器级安装后 PowerPoint「插入 → 对象 → 新建」列表出现 `Draw.io Diagram` 且能创建默认矢量对象；`-Dest` 自定义盘符安装/卸载；200% 缩放下编辑器窗口自适应为 2073×1404（物理像素）并完整显示工具栏与画布。
+已验证（最新，2027-01-01）：`Invoke-TestSuite @('all')` → 9 个套件 `ALL PASS`（约 40 秒，含 `BoundaryTests` 纯逻辑边界、`ComBoundaryTests` 进程内 COM 边界、`ComContract` 跨进程契约；Word 崩溃根因修复后 Word 插入/激活通过）。历史：完整 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（当时 7 个套件，含 PowerPoint/WPS 集成、关闭重开、无服务器查看）；`verify-offline.ps1` 与 `verify-offline-traffic.ps1`（Chromium net-log 实证零外部内容请求）；`.drawio` 关联备份/恢复；`-Dest` 自定义盘符安装/卸载；200% 缩放下编辑器窗口自适应为 2073×1404（物理像素）。**本轮改动后尚未重跑 `scripts/acceptance.ps1` 与 PowerPoint/WPS 手工复验。**
 
 待办（按优先级）：
-1. Word 插入/激活 OLE：`.docx` 中已嵌入的对象可正常查看矢量预览，但 Word 自身 `AddOLEObject`/`Activate` 报「程序未安装或无响应」；彻底修复需让 COM 对象严格 STA 亲和（自定义 `IMarshal` 或原生 STA 代理），属较大架构改造。
+1. 重跑 `scripts/acceptance.ps1`（PowerPoint/WPS 端到端）与 Word 手工双击编辑+保存回流验证；`install.ps1 -Machine` 重装最新构建。
 2. 200% 系统缩放下 PowerPoint 缓存 EMF 留白（已知 PowerPoint 缓存转换限制；100% 缩放完全贴合）；WPS 对文件名含多个 `.` 的 `.drawio` 解析缺陷（用 `scripts/_sample.ps1` 规避）；WMF 回退不保留 EMF+ 专有记录；仅 x64，无 MSI/签名。
+3. `IDataObject::GetDataHere` 在错误 `tymed` 时由 RPC 封送层先返回 `DV_E_TYMED`（`0x80040069`），进程内才走到实现返回 `DV_E_FORMATETC`；跨进程测试只断言错误路径 HRESULT 为负/非 S_OK，具体值以进程内测试为准。
 
 ## 7. 故障排查入口
 
@@ -126,3 +130,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Ve
 - 测试输出：`%TEMP%\drawio-ole-test-stdout.log` 与 `drawio-ole-test-stderr.log`。
 - 卡住/孤儿进程：先查 `Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe' OR Name='DrawioOleServer.Tests.exe'"`，只终止 `<repo>\out\*` 下的进程；`acceptance.ps1` 启动前也会清理。
 - 出现 `REGDB_E_CLASSNOTREG` 先跑 `verify-registry.ps1` 查 `InprocHandler32` 与 `PersistentHandler`；出现 `0x80070578` 查 `s_pendingClose` 排空；出现 `0x80070005`/空白预览查 `System.Numerics.Vectors.dll` 与 `PreviewSelfCheck`。
+- **编辑器整页空白 / 预览 15 秒超时**：先看 `%TEMP%\drawio-ole-server-wv2-<pid>\EBWebView\Crashpad\reports\*.dmp` 是否有 `0x80000003`，再看同样方式采集的 `chrome_debug.log` 是否 `GPU process exited unexpectedly: exit_code=-1073741790`。若是，确认 `EditorWindow.SharedEnvironment` 的 `--disable-gpu-sandbox` 未被 `DRAWIO_OLE_BROWSER_ARGS` 覆盖；也可临时设 `DRAWIO_OLE_BROWSER_ARGS="--no-sandbox"` 对照。
+- **打开的是旧版服务器**：查 HKLM `CLSID\{9C4A6E10-...}\LocalServer32`（它优先于 HKCU），并确认 `C:\Program Files\DrawioOleServer\DrawioOleServer.exe` 的 SHA256 与 `out\DrawioOleServer.exe` 一致。

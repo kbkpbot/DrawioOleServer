@@ -14,10 +14,11 @@ static class RunTests
         var map = new System.Collections.Generic.Dictionary<string, string> {
             { "com", "ComContract" }, { "storage", "StorageTests" },
             { "preview", "PreviewTests" }, { "editor", "EditorTests" }, { "file", "PersistFileTests" },
-            { "reopen", "ReopenTests" }, { "realfile", "RealFileTests" }, { "editprop", "EditPropagationTests" }
+            { "reopen", "ReopenTests" }, { "realfile", "RealFileTests" }, { "editprop", "EditPropagationTests" },
+            { "boundary", "BoundaryTests" }, { "comedge", "ComBoundaryTests" }
         };
         string[] names = suite == "all"
-            ? new[] { "ComContract", "StorageTests", "PreviewTests", "EditorTests", "PersistFileTests", "ReopenTests", "EditPropagationTests" }
+            ? new[] { "ComContract", "ComBoundaryTests", "BoundaryTests", "StorageTests", "PreviewTests", "EditorTests", "PersistFileTests", "ReopenTests", "EditPropagationTests" }
             : new[] { map.ContainsKey(suite) ? map[suite] : suite };
         int failed = 0;
         foreach (string name in names)

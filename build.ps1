@@ -1,4 +1,4 @@
-param([string]$Target = 'All')
+param([string]$Target = 'All', [switch]$Release)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $out = Join-Path $root 'out'
@@ -32,7 +32,10 @@ $csc = Join-Path $vs 'MSBuild\Current\Bin\Roslyn\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $vs 'MSBuild\15.0\Bin\Roslyn\csc.exe' }
 if (-not (Test-Path $csc)) { throw "Roslyn csc.exe not found under $vs" }
 
-$common = @('/nologo', '/nostdlib+', '/platform:x64',
+# Emit a full Windows PDB next to each binary by default so WinDbg/cdb + SOS can map
+# managed frames; pass -Release for an optimized build without debug symbols.
+$debugArgs = if ($Release) { @('/optimize+', '/debug-') } else { @('/debug:full', '/optimize-', '/define:DEBUG;TRACE') }
+$common = @('/nologo', '/nostdlib+', '/platform:x64') + $debugArgs + @(
   "/r:$ref\mscorlib.dll", "/r:$ref\System.dll", "/r:$ref\System.Core.dll",
   "/r:$ref\System.Drawing.dll", "/r:$ref\System.Web.Extensions.dll", "/r:$ref\System.Xml.Linq.dll",
   "/r:$ref\System.Windows.Forms.dll")

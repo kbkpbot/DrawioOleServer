@@ -71,3 +71,12 @@
 - **OLE 注册与插入列表**：补齐 ProgID 直接子项的 `Insertable`、`DocObject=0`、`protocol\StdFileEditing\server`/`verb\0` 与 CLSID 的 `AuxUserType`/`DefaultExtension`/`Implemented Categories`/`OLEMISC_INSERTABLE`；机器级安装后实测 PowerPoint「插入 → 对象 → 新建」列表出现 `Draw.io Diagram`，选中后插入 `oleObject1.bin`（13312 B）+ `image1.emf`（4412 B）。`install.ps1` 增加 `-Dest` 自定义盘符、`register.ps1` 增加 `-ExePath` 修复 `-Machine` 路径不一致。
 - **交互与国际化**：修改后点 X 弹「是/否/取消」保存确认（32 种语言精确翻译 + 其余回退英文，按钮 Windows 本地化）；新增 `IOleObject.GetMoniker` 规范实现、懒加载矢量预览、ADVF_PRIMEFIRST 异步投递；编辑器窗口按屏幕工作区 72%×78% 自适应居中（200% 缩放实测 2073×1404 物理像素）。
 - **验收加固**：`acceptance.ps1` 每步 180 秒超时 + 强杀残留进程 + WPS「不能启动此对象的源应用程序」等瞬时错误重试；`test-close-prompt.ps1` 拆成 Yes/No/Cancel 三个独立子进程用例、DPI 感知并改用直接点击 MessageBox 子按钮，消除 GUI 焦点抖动。最终 7 个测试套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`。
+
+## 2027-01-01 边界测试、COM 契约扩充与两处根因修复
+
+- **测试扩充**：新增 `tests/BoundaryTests.cs`（Storage 序列化/损坏输入、IStorage 往返、FileDiagramReader、画布 extent、语言映射、离线白名单、枚举器边界）与 `tests/ComBoundaryTests.cs`（QueryGetData/GetCanonicalFormatEtc、DAdvise/ADVF_*、IOleObject、Close 保存语义、IPersist、IViewObject2）；`tests/ComContract.cs` 补跨进程边界断言，`tests/RunTests.cs` 注册 `boundary`、`comedge` 套件；`all` 共 9 套件。
+- **Word 插入崩溃根因**：`IDataObject::GetCanonicalFormatEtc` 返回 `DATA_S_SAMEFORMATETC` 时未把 `ptd` 置 NULL 且返回码误为 `0x00040170`，RPC 编组器随后释放悬空 `DVTARGETDEVICE*`，服务器 `0xc0000374`。修复后 Word 插入/激活通过。
+- **严格审核修复**：`PAINTSTRUCT.rgbReserved` 32 字节布局、`DV_E_DVASPECT` 常量值、`DataAdviseHolder` 的 `ptd` 清零与 `ReleaseStgMedium`、`Next`/`GetAdvise` 可空输出指针、`Close` 枚举语义、枚举项 `lindex`、aspect 校验、`ADVF_ONLYONCE`、类工厂强引用。
+- **安装**：`-Machine` 机器级注册（HKLM）优先于 HKCU；`install.ps1` 每用户安装检测到 HKLM 会警告；`register.ps1` 关联备份在已归本项目所有时不再保留旧备份。
+- **WebView2 GPU 沙箱**：`EditorWindow.SharedEnvironment` 默认加 `--disable-gpu-sandbox` 解决 GPU 进程 `0xC0000022` 导致的编辑器空白/预览超时；`DRAWIO_OLE_BROWSER_ARGS` 可覆盖。
+- **验证**：`Invoke-TestSuite @('all')` → 9 套件 `ALL PASS`（约 40 秒）。Office/WPS 全量验收未在本轮重跑。

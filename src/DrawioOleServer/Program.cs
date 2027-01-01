@@ -16,6 +16,7 @@ namespace DrawioOleServer
         static int s_activeObjects = 0;
         static int s_lockCount = 0;
         static WndProcDelegate s_staPumpProc;
+        static DrawioClassFactory s_classFactory;
 
         public static void LogWrite(string text) { Log.Write(text); }
 
@@ -203,7 +204,10 @@ namespace DrawioOleServer
             InitStaPump();
             CleanupWebView2Temp();
             uint reg;
-            hr = Native.CoRegisterClassObject(ref CLSID, new DrawioClassFactory(),
+            // Keep a strong managed reference to the class factory so its CCW cannot be
+            // collected while COM still holds the registration.
+            s_classFactory = new DrawioClassFactory();
+            hr = Native.CoRegisterClassObject(ref CLSID, s_classFactory,
                 Native.CLSCTX_LOCAL_SERVER, Native.REGCLS_MULTIPLEUSE, out reg);
             Log.Write("CoRegisterClassObject=0x" + hr.ToString("X8"));
             if (hr < 0) { Native.OleUninitialize(); return hr; }

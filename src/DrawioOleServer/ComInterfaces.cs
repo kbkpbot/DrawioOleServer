@@ -10,14 +10,17 @@ namespace DrawioOleServer
         public const uint REGCLS_MULTIPLEUSE = 0x1;
         public const int S_OK = 0;
         public const int S_FALSE = 1;
+        public const int DATA_S_SAMEFORMATETC = 0x00040130;
         public const int E_NOTIMPL = unchecked((int)0x80004001);
         public const int MK_E_UNAVAILABLE = unchecked((int)0x800401E3);
         public const int E_FAIL = unchecked((int)0x80004005);
         public const int E_NOINTERFACE = unchecked((int)0x80004002);
         public const int E_INVALIDARG = unchecked((int)0x80070057);
         public const int DV_E_FORMATETC = unchecked((int)0x80040064);
+        // winerror.h: DV_E_DVASPECT = 0x8004006B (0x80040066 is DV_E_STGMEDIUM).
+        public const int DV_E_ASPECT = unchecked((int)0x8004006B);
+        public const int DV_E_LINDEX = unchecked((int)0x80040068);
         public const int DV_E_TYMED = unchecked((int)0x80040069);
-        public const int DV_E_ASPECT = unchecked((int)0x80040066);
         public const int CLASS_E_NOAGGREGATION = unchecked((int)0x80040110);
         public const int OLE_E_NOCONNECTION = unchecked((int)0x80040004);
         public const int OLE_E_ADVISENOTSUPPORTED = unchecked((int)0x80040003);
@@ -90,7 +93,11 @@ namespace DrawioOleServer
         public struct PAINTSTRUCT
         {
             public IntPtr hdc; public bool fErase; public RECT rcPaint;
-            public bool fRestore; public bool fIncUpdate; public byte[] rgbReserved;
+            public bool fRestore; public bool fIncUpdate;
+            // Native PAINTSTRUCT ends with BYTE rgbReserved[32] (sizeof == 72 on x64).
+            // Without SizeConst the CLR marshals a struct array field as a pointer (LPArray),
+            // making the managed struct 48 bytes and letting BeginPaint overflow the buffer.
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public byte[] rgbReserved;
         }
         [StructLayout(LayoutKind.Sequential)]
         public struct OLEINPLACEFRAMEINFO
@@ -270,7 +277,8 @@ namespace DrawioOleServer
         [PreserveSig] int Freeze(uint dwDrawAspect, int lindex, IntPtr pvAspect, out uint pdwFreeze);
         [PreserveSig] int Unfreeze(uint dwFreeze);
         [PreserveSig] int SetAdvise(uint aspects, uint advf, IntPtr pAdvSink);
-        [PreserveSig] int GetAdvise(out uint pAspects, out uint pAdvf, out IntPtr ppAdvSink);
+        // All three out pointers are optional per oleidl.h (caller may pass NULL).
+        [PreserveSig] int GetAdvise(IntPtr pAspects, IntPtr pAdvf, IntPtr ppAdvSink);
         [PreserveSig] int GetExtent(uint dwDrawAspect, int lindex, IntPtr ptd, out Native.SIZE psizel);
     }
 
@@ -359,7 +367,7 @@ namespace DrawioOleServer
     [ComImport, Guid("00000103-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IEnumFORMATETC
     {
-        [PreserveSig] int Next(uint celt, IntPtr rgelt, out uint pceltFetched);
+        [PreserveSig] int Next(uint celt, IntPtr rgelt, IntPtr pceltFetched);
         [PreserveSig] int Skip(uint celt);
         [PreserveSig] int Reset();
         [PreserveSig] int Clone(out IEnumFORMATETC ppenum);
@@ -368,7 +376,7 @@ namespace DrawioOleServer
     [ComImport, Guid("00000104-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IEnumOLEVERB
     {
-        [PreserveSig] int Next(uint celt, IntPtr rgelt, out uint pceltFetched);
+        [PreserveSig] int Next(uint celt, IntPtr rgelt, IntPtr pceltFetched);
         [PreserveSig] int Skip(uint celt);
         [PreserveSig] int Reset();
         [PreserveSig] int Clone(out IEnumOLEVERB ppenum);

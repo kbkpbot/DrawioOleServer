@@ -17,7 +17,11 @@ namespace DrawioOleServer
             bool dirty;
             IOleClientSite site;
             lock (m_sync) { dirty = m_dirty; site = m_site; }
-            if ((dwSaveOption & 1 /*OLECLOSE_SAVEIFDIRTY*/) != 0 && (dwSaveOption & 2 /*OLECLOSE_NOSAVE*/) == 0 && dirty)
+            // oleidl.h: OLECLOSE_SAVEIFDIRTY = 0, OLECLOSE_NOSAVE = 1, OLECLOSE_PROMPTSAVE = 2.
+            // It is an enum, not a bitmask; the old (dwSaveOption & 1) test never saved on the
+            // common OLECLOSE_SAVEIFDIRTY == 0 path.
+            bool shouldSave = dirty && (dwSaveOption == 0 || dwSaveOption == 2);
+            if (shouldSave)
             {
                 try { if (site != null) site.SaveObject(); } catch { }
             }
@@ -87,7 +91,13 @@ namespace DrawioOleServer
             }
             return Native.S_OK;
         }
-        public int GetExtent(uint dwDrawAspect, out Native.SIZE psizel) { lock (m_sync) psizel = m_extent; return Native.S_OK; }
+        public int GetExtent(uint dwDrawAspect, out Native.SIZE psizel)
+        {
+            // oleidl.h: IOleObject::GetExtent returns E_INVALIDARG for an invalid aspect.
+            if (dwDrawAspect != Native.DVASPECT_CONTENT) { psizel = new Native.SIZE(); return Native.E_INVALIDARG; }
+            lock (m_sync) psizel = m_extent;
+            return Native.S_OK;
+        }
         public int Advise(IAdviseSink pAdvSink, out uint pdwConnection)
         {
             int hr = m_oleAdviseHolder.Advise(pAdvSink, out pdwConnection);
@@ -107,6 +117,9 @@ namespace DrawioOleServer
         }
         public int GetMiscStatus(uint dwAspect, out uint pdwStatus)
         {
+            // oleidl.h: DV_E_DVASPECT for an unsupported aspect (MiscStatus is only
+            // registered for DVASPECT_CONTENT == 1 in scripts/register.ps1).
+            if (dwAspect != Native.DVASPECT_CONTENT) { pdwStatus = 0; return Native.DV_E_ASPECT; }
             // Keep in sync with MiscStatus\1 in scripts/register.ps1 (655377).
             pdwStatus = Native.OLEMISC_INSERTABLE | Native.OLEMISC_SIMPLEFRAME |
                 Native.OLEMISC_CANTLINKINSIDE | Native.OLEMISC_RECOMPOSEONRESIZE;

@@ -1,7 +1,7 @@
 # draw.io OLE 服务器 — 交接文档
 
 > 面向接手本项目的智能体。目标是用最少时间理解现状、避免重踩已解决的坑、并能安全继续开发。
-> 最后更新：2026-12-31（`f424a30`）。接手智能体请先读 `docs/AGENT-HANDOVER.md`（速启清单与操作红线），本文为详细技术手册。
+> 最后更新：2027-01-01。接手智能体请先读 `docs/AGENT-HANDOVER.md`（速启清单与操作红线），本文为详细技术手册。
 
 ## 1. 项目目标与当前状态
 
@@ -12,7 +12,7 @@
 - 双击对象弹出**独立顶层 draw.io 编辑窗口**（离线、WebView2 + 内置 draw.io webapp），右上角 X 可关闭，关闭后再次双击可重新打开；
 - 编辑保存后图 XML 与预览回流到文档中的 OLE 复合文档；文档可独立分发。
 
-**当前状态：功能实现完成，两轮审核整改已提交（`aff5275`、`f424a30`），工作区干净。** 整改前完整 `scripts/acceptance.ps1` 曾通过（`ACCEPTANCE PASS`）；整改后已通过编译、六个单元测试套件、`verify-offline.ps1` 与 `.drawio` 关联恢复实测，但**完整 Office/WPS 验收、Word UI 人工验证与抓包验证仍待执行**。仓库无 remote，历史上仅 commit 不 push；`vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`.workbuddy/` 均在 `.gitignore` 中，不入库。
+**当前状态（2027-01-01）：功能可用，Word 插入/激活已修复。** 两轮审核整改（`aff5275`、`f424a30`）之后又完成了：Word `0xc0000374` 堆损坏根因修复（`IDataObject::GetCanonicalFormatEtc` 必须把 `ptd` 置 NULL 并返回 `DATA_S_SAMEFORMATETC=0x00040130`）、严格 COM 审核与边界测试（9 个套件 `ALL PASS`）、机器级安装（HKLM 优先于 HKCU）、WebView2 GPU 沙箱兼容（`--disable-gpu-sandbox`，否则部分机器编辑器一片空白）。历史 `scripts/acceptance.ps1` 的 `ACCEPTANCE PASS` 是在这些改动之前跑的，最新改动后需重跑 Office/WPS 验收。
 
 ## 2. 文件结构地图
 
@@ -145,9 +145,13 @@ Invoke-TestSuite @('all')
 - 2027-01-01 编辑器窗口自适应屏幕：`EditorWindow.Create` 按 `SystemInformation.WorkingArea`（进程已 DPI 感知，返回物理像素）居中取 72%×78% 工作区大小并用 `GetClientRect` 设置 WebView2 边界，避免固定 1100×720 在 200% 缩放下过小；`test-close-prompt.ps1` 拆分为三个独立子进程用例消除 COM 实例复用抖动，MessageBox 改为枚举子 Button 直接点击。
 - 2026-12-31 Word 兼容性排查：`DrawioOleObject` 构造不再同步初始化 WebView2/预览，改为首次 `GetData` / `IViewObject::Draw` / `IPersistStorage::Save` 时懒加载（`EnsurePreview`），显著缩短 `IClassFactory::CreateInstance` 耗时；`IOleObject::GetMoniker` 按规范返回 `S_OK`+NULL / `MK_E_UNAVAILABLE`；修正 `OLEMISC_SIMPLEFRAME` 常量与 `GetMiscStatus`；`ADVF_PRIMEFIRST` 数据通知改由 STA 异步投递避免 RPC 栈重入。Word 激活限制见第 6 节。
 
+- 2027-01-01 Word 插入崩溃根因：Word `InlineShapes.AddOLEObject` 时服务器 `0xc0000374`（HEAP_CORRUPTION），`cdb`/dbgeng 栈为 `ntdll!RtlFreeHeap ← rpcrt4!NdrOleFree ← NdrMesSimpleTypeEncodeAll ← NdrStubCall3 ← combase!CStdStubBuffer_Invoke`（无 CLR 帧）。原因是 `GetCanonicalFormatEtc` 把入参非空 `ptd`（调用方拥有、仅调用期有效）原样回传并返回了错误的 `0x00040170`；修复为 `o.ptd = NULL` + `DATA_S_SAMEFORMATETC=0x00040130` 后 Word 插入成功。同轮严格审核（对照 MS Learn / SDK 头文件）修正：`PAINTSTRUCT.rgbReserved` 缺 `ByValArray(32)`（托管 48 vs 原生 72 字节，`BeginPaint` 越界写）、`DV_E_DVASPECT=0x8004006B`（旧值 0x80040066 是 `DV_E_STGMEDIUM`）、`DataAdviseHolder` 清零存储的 `ptd` 并在 `SendOne` `finally` 中 `ReleaseStgMedium`、`IEnumFORMATETC/Next` 与 `IViewObject2/GetAdvise` 允许 NULL 输出指针、`Close` 把 0/1/2 当枚举而非位掩码、枚举项 `lindex=-1`、`GetExtent`/`GetMiscStatus` 校验 aspect、`SetAdvise` 校验并保留 `ADVF_ONLYONCE`、类工厂静态强引用。新增 `BoundaryTests`（纯逻辑边界）与 `ComBoundaryTests`（进程内 COM 边界），`ComContract` 扩展跨进程边界断言；`build.ps1` 默认 `/debug:full /optimize-` 生成 PDB（`-Release` 关闭）。
+- 2027-01-01 安装与激活路径：HKLM 机器级注册优先于 HKCU——只要 HKLM CLSID 存在，COM 就启动 `C:\Program Files\DrawioOleServer\DrawioOleServer.exe`，即使 HKCU 指向更新的 `%LOCALAPPDATA%` 副本亦不生效；`install.ps1` 每用户安装检测到 HKLM 注册会警告。另：改写 HKCU `LocalServer32` 后系统缓存旧路径，删除 HKCU CLSID 键或重启才会重新解析。
+- 2027-01-01 WebView2 GPU 沙箱：编辑器窗口空白 / 预览 15 秒超时，`Crashpad\reports\*.dmp` 异常码 `0x80000003`（`msedge.dll` 主动 `int 3`），`chrome_debug.log` 为 `GPU process exited unexpectedly: exit_code=-1073741790`（`0xC0000022`）9 次后 `FATAL: GPU process isn't usable`。`--disable-gpu` 无效，仅 `--disable-gpu-sandbox`（采用）或 `--no-sandbox`（更宽松，仅用于对照）有效；`EditorWindow.SharedEnvironment` 现在默认带 `--disable-gpu-sandbox`，并支持 `DRAWIO_OLE_BROWSER_ARGS` 覆盖全部附件参数、`DRAWIO_OLE_DIAG=1` + `--enable-logging --v=1` 产出浏览器日志。修复后 `EditorTests` 与 9 套件 `all` 均 `ALL PASS`。
+
 ## 6. 已知限制与待办
 
-1. **Word 激活/编辑未通过**：含本对象 OLE 二进制与 EMF 缓存的 `.docx` 可在 Word 中正常打开并显示清晰矢量预览（已实测）；但 Word 的 `InlineShapes.AddOLEObject` 与 `OLEFormat.Activate()` 均报「用于创建此对象的程序是 DrawioOle……尚未安装或无响应」。服务端日志显示 `CoRegisterClassObject=0`、`IOleObject.Advise`、`IDataObject.GetData(CF_ENHMETAFILE)`、`DAdvise` 均成功，但 Word 随后循环重试 `IClassFactory::CreateInstance` 约 50 次并超时，始终不调用 `DoVerb`；内置 `Excel.Sheet` 插入在同一环境可成功。推断是 .NET COM 可访问包装（CCW）默认敏捷/自由线程，OLE 调用运行在 MTA RPC 线程而非 STA，未满足 Word 对 OLE 本地服务器 STA 套间亲和的激活握手要求。彻底修复需让 COM 对象严格 STA 亲和（自定义 `IMarshal` 或原生 STA 代理，并在跨套间回调时保持消息泵），属于较大架构改造；当前 PowerPoint/WPS 全流程可用。另：Office「插入 → 对象 → 新建」列表框按 MSDN `OleUIInsertObject` / `Protocol\StdFileEditing` 规则枚举 **ProgID 直接子项**下的 `Insertable` 与 `protocol\StdFileEditing\server`（而非仅 CLSID 子项）；`register.ps1` 已补齐 `DrawioOle.Document\Insertable`、`DocObject`、`protocol\StdFileEditing\server/verb\0` 以及 CLSID 的 `AuxUserType`、`DefaultExtension`、`Implemented Categories`、`OLEMISC_INSERTABLE`。以管理员执行 `scripts\install.ps1 -Machine` 注册到 HKLM 后可在列表中显示；「由文件创建」与 COM ProgID 在 HKCU 下即可用。2027-01-01 实测：机器级安装后 PowerPoint「插入 → 对象 → 新建」列表出现 Draw.io Diagram，选中确定后服务端启动、插入默认矢量对象并保存为 `ppt/embeddings/oleObject1.bin` (13312 B) + `ppt/media/image1.emf` (4412 B)。
+1. **Word 激活/编辑（2027-01-01 已修复；以下为修复前记录）**：含本对象 OLE 二进制与 EMF 缓存的 `.docx` 可在 Word 中正常打开并显示清晰矢量预览（已实测）；但 Word 的 `InlineShapes.AddOLEObject` 与 `OLEFormat.Activate()` 均报「用于创建此对象的程序是 DrawioOle……尚未安装或无响应」。服务端日志显示 `CoRegisterClassObject=0`、`IOleObject.Advise`、`IDataObject.GetData(CF_ENHMETAFILE)`、`DAdvise` 均成功，但 Word 随后循环重试 `IClassFactory::CreateInstance` 约 50 次并超时，始终不调用 `DoVerb`；内置 `Excel.Sheet` 插入在同一环境可成功。推断是 .NET COM 可访问包装（CCW）默认敏捷/自由线程，OLE 调用运行在 MTA RPC 线程而非 STA，未满足 Word 对 OLE 本地服务器 STA 套间亲和的激活握手要求。彻底修复需让 COM 对象严格 STA 亲和（自定义 `IMarshal` 或原生 STA 代理，并在跨套间回调时保持消息泵），属于较大架构改造；当前 PowerPoint/WPS 全流程可用。另：Office「插入 → 对象 → 新建」列表框按 MSDN `OleUIInsertObject` / `Protocol\StdFileEditing` 规则枚举 **ProgID 直接子项**下的 `Insertable` 与 `protocol\StdFileEditing\server`（而非仅 CLSID 子项）；`register.ps1` 已补齐 `DrawioOle.Document\Insertable`、`DocObject`、`protocol\StdFileEditing\server/verb\0` 以及 CLSID 的 `AuxUserType`、`DefaultExtension`、`Implemented Categories`、`OLEMISC_INSERTABLE`。以管理员执行 `scripts\install.ps1 -Machine` 注册到 HKLM 后可在列表中显示；「由文件创建」与 COM ProgID 在 HKCU 下即可用。2027-01-01 实测：机器级安装后 PowerPoint「插入 → 对象 → 新建」列表出现 Draw.io Diagram，选中确定后服务端启动、插入默认矢量对象并保存为 `ppt/embeddings/oleObject1.bin` (13312 B) + `ppt/media/image1.emf` (4412 B)。
 2. **WMF 回退保真**：`CF_METAFILEPICT` 由 EMF GDI 记录重放生成，EMF+ 专有记录不进入 WMF；复杂渐变/阴影在旧版 WMF 消费者中可能简化。真矢量 EMF (`CF_ENHMETAFILE`) 不受影响。
 3. **32 位 Office**：目前仅 x64；如需支持需增编 x86 并按 Office 位数安装。
 4. **安装包与签名**：目前是脚本部署，无 MSI/签名；如需企业分发需补。

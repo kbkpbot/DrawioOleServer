@@ -12,6 +12,12 @@ static class ComContract
 {
     public static int Run()
     {
+        // Native layout guards: PAINTSTRUCT is 72 bytes (x64) with BYTE rgbReserved[32];
+        // a missing SizeConst makes it 48 bytes and lets BeginPaint overflow the buffer.
+        RunTests.Assert(Marshal.SizeOf(typeof(Native.PAINTSTRUCT)) == 72,
+            "PAINTSTRUCT managed size must match native 72 bytes");
+        RunTests.Assert(Marshal.SizeOf(typeof(Native.FORMATETC)) == 32,
+            "FORMATETC managed size must match native 32 bytes");
         Guid clsid = new Guid("9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13");
         Guid[] iids = {
             new Guid("00000000-0000-0000-C000-000000000046"), // IUnknown
@@ -74,11 +80,129 @@ static class ComContract
         Native.GlobalFree(medMf.union);
         Console.WriteLine("  OK CF_METAFILEPICT WMF " + wmfSize + " bytes");
 
+        // Boundary: QueryGetData rejects invalid aspect / unknown format / wrong tymed.
+        Native.FORMATETC badAspect = new Native.FORMATETC {
+            cfFormat = Native.CF_ENHMETAFILE, dwAspect = 2, lindex = -1, tymed = Native.TYMED_ENHMF
+        };
+        RunTests.Assert(dobj.QueryGetData(ref badAspect) == Native.DV_E_ASPECT, "QueryGetData rejects non-content aspect");
+        Native.FORMATETC unknown = new Native.FORMATETC {
+            cfFormat = 9999, dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = Native.TYMED_HGLOBAL
+        };
+        RunTests.Assert(dobj.QueryGetData(ref unknown) == Native.DV_E_FORMATETC, "QueryGetData rejects unknown format");
+        Native.FORMATETC wrongTymed = new Native.FORMATETC {
+            cfFormat = Native.CF_ENHMETAFILE, dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = Native.TYMED_HGLOBAL
+        };
+        RunTests.Assert(dobj.QueryGetData(ref wrongTymed) == Native.DV_E_TYMED, "QueryGetData rejects wrong tymed");
+        Native.FORMATETC zeroTymed = new Native.FORMATETC {
+            cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = 0
+        };
+        RunTests.Assert(dobj.QueryGetData(ref zeroTymed) == Native.DV_E_TYMED, "QueryGetData rejects zero tymed");
+        Native.FORMATETC unionTymed = new Native.FORMATETC {
+            cfFormat = Native.CF_METAFILEPICT, dwAspect = Native.DVASPECT_CONTENT, lindex = -1,
+            tymed = Native.TYMED_MFPICT | Native.TYMED_ENHMF
+        };
+        RunTests.Assert(dobj.QueryGetData(ref unionTymed) == Native.S_OK, "QueryGetData accepts tymed bitmask");
+
+        // GetData error paths and Unicode text payload.
+        Native.STGMEDIUM badMed;
+        RunTests.Assert(dobj.GetData(ref badAspect, out badMed) == Native.DV_E_ASPECT, "GetData rejects non-content aspect");
+        RunTests.Assert(dobj.GetData(ref unknown, out badMed) == Native.DV_E_FORMATETC, "GetData rejects unknown format");
+        RunTests.Assert(dobj.GetData(ref wrongTymed, out badMed) == Native.DV_E_TYMED, "GetData rejects wrong tymed");
+        Native.FORMATETC textFmt = new Native.FORMATETC {
+            cfFormat = Native.CF_UNICODETEXT, dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = Native.TYMED_HGLOBAL
+        };
+        Native.STGMEDIUM textMed;
+        RunTests.Assert(dobj.GetData(ref textFmt, out textMed) == Native.S_OK &&
+            textMed.tymed == Native.TYMED_HGLOBAL && textMed.union != IntPtr.Zero,
+            "GetData CF_UNICODETEXT returns HGLOBAL");
+        IntPtr textPtr = Native.GlobalLock(textMed.union);
+        string textValue = Marshal.PtrToStringUni(textPtr);
+        Native.GlobalUnlock(textMed.union);
+        Native.ReleaseStgMedium(ref textMed);
+        RunTests.Assert(!string.IsNullOrEmpty(textValue) && textValue.Contains("Hello draw.io OLE"),
+            "CF_UNICODETEXT contains diagram XML");
+        Native.STGMEDIUM zeroMed = new Native.STGMEDIUM();
+        int zeroHereHr = dobj.GetDataHere(ref mf, ref zeroMed);
+        RunTests.Assert(zeroHereHr == Native.DV_E_TYMED,
+            "GetDataHere with TYMED_NULL medium rejected by COM marshaller (hr=0x" + zeroHereHr.ToString("X8") + ")");
+        Native.STGMEDIUM hglobalMed = new Native.STGMEDIUM {
+            tymed = Native.TYMED_HGLOBAL,
+            union = Native.GlobalAlloc(0x0002, new UIntPtr(16))
+        };
+        // The proxy validates that the medium tymed matches the FORMATETC before the call
+        // reaches the server; an ENHMF format with an HGLOBAL medium is rejected there.
+        int gdhHr = dobj.GetDataHere(ref mf, ref hglobalMed);
+        RunTests.Assert(gdhHr == Native.DV_E_TYMED,
+            "GetDataHere ENHMF FORMATETC with HGLOBAL medium rejected (hr=0x" + gdhHr.ToString("X8") + ")");
+        // With a consistent (cf, tymed) pair the call reaches the server, which rejects
+        // the unsupported GetDataHere transfer itself.
+        int gdhTextHr = dobj.GetDataHere(ref textFmt, ref hglobalMed);
+        RunTests.Assert(gdhTextHr == Native.DV_E_FORMATETC,
+            "GetDataHere on server rejects unsupported transfer (hr=0x" + gdhTextHr.ToString("X8") + ")");
+        int setDataHr = dobj.SetData(ref textFmt, ref hglobalMed, 0);
+        RunTests.Assert(setDataHr == Native.E_NOTIMPL,
+            "SetData reports not implemented (hr=0x" + setDataHr.ToString("X8") + ")");
+        Native.GlobalFree(hglobalMed.union);
+
+        // GetCanonicalFormatEtc must return DATA_S_SAMEFORMATETC with ptd cleared.
+        Native.FORMATETC canonIn = new Native.FORMATETC {
+            cfFormat = Native.CF_ENHMETAFILE, ptd = IntPtr.Zero,
+            dwAspect = Native.DVASPECT_CONTENT, lindex = -1, tymed = Native.TYMED_ENHMF
+        };
+        Native.FORMATETC canonOut;
+        RunTests.Assert(dobj.GetCanonicalFormatEtc(ref canonIn, out canonOut) == Native.DATA_S_SAMEFORMATETC,
+            "GetCanonicalFormatEtc returns DATA_S_SAMEFORMATETC");
+        RunTests.Assert(canonOut.ptd == IntPtr.Zero && canonOut.cfFormat == canonIn.cfFormat &&
+            canonOut.dwAspect == canonIn.dwAspect && canonOut.lindex == canonIn.lindex &&
+            canonOut.tymed == canonIn.tymed, "GetCanonicalFormatEtc copies fields with ptd=NULL");
+
+        IEnumFORMATETC enumBad;
+        RunTests.Assert(dobj.EnumFormatEtc(2, out enumBad) == Native.E_NOTIMPL, "EnumFormatEtc rejects DATADIR_SET");
+
+        // IViewObject2 boundary behavior on the out-of-proc server.
+        Guid iidView = new Guid("00000127-0000-0000-C000-000000000046");
+        object viewRaw;
+        Native.CoCreateInstance(ref clsid, IntPtr.Zero, Native.CLSCTX_LOCAL_SERVER, ref iidView, out viewRaw);
+        IViewObject2 view = (IViewObject2)viewRaw;
+        RunTests.Assert(view.Draw(2, -1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.DV_E_ASPECT,
+            "IViewObject2.Draw rejects non-content aspect");
+        RunTests.Assert(view.Draw(Native.DVASPECT_CONTENT, -1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.S_OK,
+            "IViewObject2.Draw tolerates NULL bounds/DC");
+        Native.SIZE viewSize;
+        RunTests.Assert(view.GetExtent(2, -1, IntPtr.Zero, out viewSize) == Native.DV_E_ASPECT,
+            "IViewObject2.GetExtent rejects non-content aspect");
+        RunTests.Assert(view.GetExtent(Native.DVASPECT_CONTENT, -1, IntPtr.Zero, out viewSize) == Native.S_OK &&
+            viewSize.cx > 0 && viewSize.cy > 0, "IViewObject2.GetExtent returns positive extent");
+        IntPtr colorSet;
+        RunTests.Assert(view.GetColorSet(Native.DVASPECT_CONTENT, -1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+            out colorSet) == Native.E_NOTIMPL, "IViewObject2.GetColorSet not implemented");
+        uint freezeToken;
+        RunTests.Assert(view.Freeze(Native.DVASPECT_CONTENT, -1, IntPtr.Zero, out freezeToken) == Native.E_NOTIMPL,
+            "IViewObject2.Freeze not implemented");
+        RunTests.Assert(view.Unfreeze(0) == Native.S_OK, "IViewObject2.Unfreeze succeeds");
+        IntPtr vA = Marshal.AllocHGlobal(4), vF = Marshal.AllocHGlobal(4), vS = Marshal.AllocHGlobal(IntPtr.Size);
+        RunTests.Assert(view.SetAdvise(0, 0, IntPtr.Zero) == Native.S_OK, "IViewObject2.SetAdvise NULL clears");
+        // Across processes the RPC proxy/stub layer answers NULL [out] pointers with
+        // RPC_X_NULL_REF_POINTER (0x800706F4); server-side NULL tolerance is covered
+        // in-process by ComBoundaryTests.
+        int nullAdviseHr = view.GetAdvise(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        RunTests.Assert(nullAdviseHr == unchecked((int)0x800706F4),
+            "IViewObject2.GetAdvise NULL out pointers rejected by proxy (hr=0x" + nullAdviseHr.ToString("X8") + ")");
+        RunTests.Assert(view.GetAdvise(vA, vF, vS) == Native.S_OK && Marshal.ReadIntPtr(vS) == IntPtr.Zero,
+            "IViewObject2.GetAdvise reports no connection after clear");
+        Marshal.FreeHGlobal(vA); Marshal.FreeHGlobal(vF); Marshal.FreeHGlobal(vS);
+        Marshal.ReleaseComObject(viewRaw);
+        Console.WriteLine("  OK COM boundary contract");
+
         IEnumFORMATETC en;
         dobj.EnumFormatEtc(1, out en);
         IntPtr arr = Marshal.AllocHGlobal(8 * Marshal.SizeOf(typeof(Native.FORMATETC)));
-        uint fetched;
-        en.Next(8, arr, out fetched);
+        IntPtr fetchedPtr = Marshal.AllocHGlobal(4);
+        en.Next(8, arr, fetchedPtr);
+        uint fetched = (uint)Marshal.ReadInt32(fetchedPtr);
+        Marshal.FreeHGlobal(fetchedPtr);
         bool hasMf = false, hasEmf = false;
         int sz = Marshal.SizeOf(typeof(Native.FORMATETC));
         for (uint i = 0; i < fetched; i++)
@@ -121,19 +245,27 @@ static class ComContract
             IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.DV_E_ASPECT, "Draw rejects invalid aspect");
         var enFmt = new EnumFormatEtcImpl();
         IntPtr buf = Marshal.AllocHGlobal(2 * Marshal.SizeOf(typeof(Native.FORMATETC)));
-        uint got;
-        RunTests.Assert(enFmt.Next(2, buf, out got) == Native.S_OK && got == 2, "EnumFormatEtc Next");
+        IntPtr cnt = Marshal.AllocHGlobal(4);
+        RunTests.Assert(enFmt.Next(2, buf, cnt) == Native.S_OK && Marshal.ReadInt32(cnt) == 2, "EnumFormatEtc Next");
         IEnumFORMATETC fmtClone;
         enFmt.Clone(out fmtClone);
-        RunTests.Assert(fmtClone.Next(1, buf, out got) == Native.S_OK && got == 1, "EnumFormatEtc.Clone preserves index");
+        RunTests.Assert(fmtClone.Next(1, buf, cnt) == Native.S_OK && Marshal.ReadInt32(cnt) == 1,
+            "EnumFormatEtc.Clone preserves index");
+        // objidl.h: pceltFetched may be NULL when celt == 1.
+        RunTests.Assert(enFmt.Reset() == Native.S_OK && enFmt.Next(1, buf, IntPtr.Zero) == Native.S_OK,
+            "EnumFormatEtc Next(celt=1) tolerates NULL pceltFetched");
         Marshal.FreeHGlobal(buf);
         var enVerb = new EnumOleVerbImpl();
         IntPtr vbuf = Marshal.AllocHGlobal(2 * Marshal.SizeOf(typeof(Native.OLEVERB)));
         RunTests.Assert(enVerb.Skip(1) == Native.S_OK, "EnumOleVerb Skip");
         IEnumOLEVERB verbClone;
         enVerb.Clone(out verbClone);
-        RunTests.Assert(verbClone.Next(2, vbuf, out got) == Native.S_FALSE && got == 1, "EnumOleVerb.Clone preserves index");
+        RunTests.Assert(verbClone.Next(2, vbuf, cnt) == Native.S_FALSE && Marshal.ReadInt32(cnt) == 1,
+            "EnumOleVerb.Clone preserves index");
+        RunTests.Assert(enVerb.Next(1, vbuf, IntPtr.Zero) == Native.S_OK,
+            "EnumOleVerb Next(celt=1) tolerates NULL pceltFetched");
         Marshal.FreeHGlobal(vbuf);
+        Marshal.FreeHGlobal(cnt);
         // ADVF_NODATA data advise delivers TYMED_NULL; ADVF_PRIMEFIRST | ONLYONCE
         // fires one OnDataChange and removes the connection.
         var advSink = new TestSink();
@@ -148,6 +280,20 @@ static class ComContract
         RunTests.Assert(((IDataObject)local).DUnadvise(advCookie) != Native.S_OK,
             "ADVF_ONLYONCE removed connection");
 
+        // Caller-owned FORMATETC.ptd is only valid during DAdvise: OnDataChange must not
+        // echo it back (RPC would marshal a freed DVTARGETDEVICE* -> heap corruption).
+        var ptdSink = new TestSink();
+        IntPtr ptdUnknown = Marshal.GetIUnknownForObject(ptdSink);
+        Native.FORMATETC withPtd = nodata;
+        withPtd.ptd = new IntPtr(0x1234);
+        uint ptdCookie;
+        RunTests.Assert(((IDataObject)local).DAdvise(ref withPtd,
+            Native.ADVF_NODATA | Native.ADVF_PRIMEFIRST | Native.ADVF_ONLYONCE,
+            ptdUnknown, out ptdCookie) == Native.S_OK, "DAdvise accepts FORMATETC with ptd");
+        Marshal.Release(ptdUnknown);
+        RunTests.Assert(ptdSink.DataChanges == 1 && ptdSink.LastPtd == IntPtr.Zero,
+            "DAdvise drops caller-owned ptd before OnDataChange");
+
         // View advise with ADVF_PRIMEFIRST|ONLYONCE delivers one OnViewChange then clears.
         var viewSink = new TestSink();
         IntPtr viewUnknown = Marshal.GetIUnknownForObject(viewSink);
@@ -156,9 +302,14 @@ static class ComContract
             "SetAdvise accepts PRIMEFIRST|ONLYONCE");
         Marshal.Release(viewUnknown);
         RunTests.Assert(viewSink.ViewChanges == 1, "ADVF_PRIMEFIRST delivered one OnViewChange");
-        uint va, vf; IntPtr vp;
-        RunTests.Assert(local.GetAdvise(out va, out vf, out vp) == Native.S_OK && vp == IntPtr.Zero,
+        IntPtr pa = Marshal.AllocHGlobal(4), pf = Marshal.AllocHGlobal(4), pp = Marshal.AllocHGlobal(IntPtr.Size);
+        Marshal.WriteIntPtr(pp, new IntPtr(1));
+        RunTests.Assert(local.GetAdvise(pa, pf, pp) == Native.S_OK && Marshal.ReadIntPtr(pp) == IntPtr.Zero,
             "ADVF_ONLYONCE cleared view advise");
+        // oleidl.h: every IViewObject::GetAdvise out pointer is optional (caller may pass NULL).
+        RunTests.Assert(local.GetAdvise(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == Native.S_OK,
+            "GetAdvise tolerates NULL out pointers");
+        Marshal.FreeHGlobal(pa); Marshal.FreeHGlobal(pf); Marshal.FreeHGlobal(pp);
 
         RunTests.Assert(OfflineWebView.IsAllowed("http://drawio.ole.local/index.html"), "Local virtual host allowed");
         RunTests.Assert(!OfflineWebView.IsAllowed("https://fonts.googleapis.com/css?family=Helvetica"), "External font blocked");
@@ -172,10 +323,12 @@ static class ComContract
         public int DataChanges;
         public int ViewChanges;
         public bool NullMedium;
+        public IntPtr LastPtd;
         public int OnDataChange(ref Native.FORMATETC pFormatetc, ref Native.STGMEDIUM pStgMedium)
         {
             DataChanges++;
             NullMedium = pStgMedium.tymed == 0;
+            LastPtd = pFormatetc.ptd;
             return 0;
         }
         public int OnViewChange(uint dwAspect, int lindex) { ViewChanges++; return 0; }
