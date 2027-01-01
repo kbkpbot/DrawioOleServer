@@ -13,7 +13,8 @@ foreach ($rel in @('webapp\index.html', 'out\webapp\index.html')) {
   $f = Join-Path $root $rel
   if (-not (Test-Path $f)) { throw "Missing $f" }
   $text = [IO.File]::ReadAllText($f)
-  if ($text -notmatch "connect-src \\'self\\'; img-src \\'self\\' data:;") { throw "Offline CSP missing in $f" }
+  # 24.x injects the CSP as an escaped JS string via mxmeta(); 33.x uses an HTML meta tag.
+  if ($text -notmatch "connect-src.*'self';\s*img-src.*'self' data:;") { throw "Offline CSP missing in $f" }
   if ($text -match 'fonts\.googleapis\.com|https://\*\.draw\.io|img-src \*') { throw "External CSP allowance in $f" }
 }
 $src = Join-Path $root 'src\DrawioOleServer\EditorWindow.cs'

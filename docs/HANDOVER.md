@@ -23,7 +23,7 @@
 | `docs/acceptance-notes.md` | 各轮验收记录与已知限制 |
 | `docs/com-interface-audit.md` | 对照 Microsoft Learn 官方接口的契约审核与整改记录 |
 | `build.ps1` | Roslyn `csc.exe` 编译 Server 与 Tests，每次同步 vendor/webapp/fixtures 到 `out/`；cx `/win32icon:webapp\favicon.ico` |
-| `scripts/setup-dependencies.ps1` | 从本机 draw.io Desktop `app.asar` 解包 webapp；下载 SVG.NET 等 NuGet DLL 到 `vendor/` |
+| `scripts/setup-dependencies.ps1` | 从本机 draw.io Desktop `app.asar`（或环境变量 `DRAWIO_OLE_ASAR` 指定路径）解包 webapp 并打离线 CSP 补丁；下载 SVG.NET 等 NuGet DLL 到 `vendor/` |
 | `scripts/register.ps1` / `verify-registry.ps1` | HKCU/HKLM 注册与 13 项严格校验（含 `.drawio` PersistentHandler） |
 | `scripts/install.ps1` | 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`（`-Machine` 装 Program Files），含许可文本与卸载 |
 | `scripts/acceptance.ps1` | 全量验收入口 |

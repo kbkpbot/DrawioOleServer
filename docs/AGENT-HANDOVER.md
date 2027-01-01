@@ -6,7 +6,7 @@
 
 ## 1. 一分钟概览
 
-项目在 `<repo>`，是 Windows 进程外 OLE 本地服务器（C# / .NET Framework 4.8 / x64，WebView2 + 解包的 draw.io webapp 24.2.5），让 draw.io 图形像 Visio 对象一样嵌入 Word / PowerPoint / WPS：未激活态显示缓存的真矢量 EMF 预览，双击弹出独立离线编辑窗口，保存后 XML 与预览回流到 OLE 复合文档。
+项目在 `<repo>`，是 Windows 进程外 OLE 本地服务器（C# / .NET Framework 4.8 / x64，WebView2 + 解包的 draw.io webapp 33.0.9），让 draw.io 图形像 Visio 对象一样嵌入 Word / PowerPoint / WPS：未激活态显示缓存的真矢量 EMF 预览，双击弹出独立离线编辑窗口，保存后 XML 与预览回流到 OLE 复合文档。
 
 当前仓库状态：
 

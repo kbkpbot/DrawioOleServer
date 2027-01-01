@@ -53,7 +53,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninsta
 
 ## 从源码构建
 
-构建依赖：Visual Studio 2022（任意版本，含 MSBuild/Roslyn 与 .NET Framework 4.7.2+ 引用程序集）、Python 3、draw.io Desktop（用于解包 `app.asar`）。工具链通过 `vswhere` 与标准安装路径自动发现；`setup-dependencies.ps1` 也支持 `-Asar <app.asar路径>` 与 `-VisualStudio <VS路径>` 参数。
+构建依赖：Visual Studio 2022（任意版本，含 MSBuild/Roslyn 与 .NET Framework 4.7.2+ 引用程序集）、Python 3、draw.io Desktop 33.0.9（用于解包 `app.asar`；随包内置 webapp 为 v33.0.9）。工具链通过 `vswhere` 与标准安装路径自动发现；`setup-dependencies.ps1` 也支持 `-Asar <app.asar路径>`、`-VisualStudio <VS路径>` 与 `DRAWIO_OLE_ASAR` 环境变量。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-dependencies.ps1

@@ -6,7 +6,7 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 依赖准备与构建 | 解包 draw.io webapp v24.2.5；6 个 vendor DLL 版本匹配（`System.Memory 4.0.1.2`、`Unsafe 4.0.4.1`）；`DrawioOleServer.exe` 编译为 x64 winexe |
+| 依赖准备与构建 | 解包 draw.io webapp v33.0.9；6 个 vendor DLL 版本匹配（`System.Memory 4.0.1.2`、`Unsafe 4.0.4.1`）；`DrawioOleServer.exe` 编译为 x64 winexe |
 | 注册校验 | 2026-12-30 基线 13 项；当前 22 项（含 `InprocHandler32=ole32.dll`、`MiscStatus\1=655376`、`DrawioOle.Document\Insertable` 与 `protocol\StdFileEditing`、`Verb\0/\1`） |
 | COM 契约 | 7 个 OLE 接口查询、`OleCreate`、`CF_ENHMETAFILE`（4412 字节真矢量 EMF）全部通过 |
 | 存储与预览 | `DiagramData` 序列化往返；SVG.NET 预处理 `<foreignObject>` 后输出 4412 字节矢量 EMF，`preview-check.png` 目视确认圆角矩形与文字；PNG 回退 6120 字节 |
@@ -89,6 +89,12 @@
 - **健壮性修复**：`IPersistFile::Save`/`GetCurFile` 对 `m_curFile` 的读写加 `m_sync` 锁（OLE 调用落在 MTA RPC 线程）；`EditorWindow.SharedEnvironment` 在 `CreateAsync` 失败时清空 `s_envTask`，允许后续激活重试 WebView2 初始化，避免永久卡在 faulted task。
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
+
+## 2027-01-01 内置 draw.io 升级至 33.0.9
+
+- 官方最新稳定版 `jgraph/drawio` / `jgraph/drawio-desktop` v33.0.9（2026-12-23/24）；下载 `draw.io-33.0.9-windows.zip`（183701726 B，SHA256 `699fe8b0755f94979fc12f160faba1421e663ee4f7c67bcff08366a2b3c1d60b`），解包 `resources/app.asar` 内 `drawio/src/main/webapp`（2915 文件、74.26 MB）。
+- 33.x 适配：`app.asar` 头部按 4 字节对齐（数据起点 `16 + ceil(header_end/4)*4`）；`PreConfig.js` 删除 `PLANT_URL`（补 `null` 保持离线检查）；CSP 从 `index.html` 的 `mxmeta()` 移至 `bootstrap.js` 的 Electron 分支，因此向 `index.html` 注入严格离线 CSP meta。`scripts/setup-dependencies.ps1` 与 `scripts/verify-offline.ps1` 已兼容 24.x/33.x，并支持 `DRAWIO_OLE_ASAR` 指定任意官方 `app.asar`。
+- 验证：9 套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`、Chromium net-log `OFFLINE TRAFFIC OK`（26 条 URL 记录，0 外部内容请求）、Word 编辑保存 `SaveStorageNow` → `IPersistStorage.Save` → `SaveToContainerNow hr=0`。矢量 EMF 预览随 draw.io 33.0.9 SVG 输出变化（4412→3772 B，属正常渲染差异）。
 
 ## 2027-01-01 v1.2.0 发布
 

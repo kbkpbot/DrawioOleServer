@@ -53,7 +53,7 @@ Requirements at runtime: Windows 10/11 x64, .NET Framework 4.8, and the **Micros
 
 ## Build from source
 
-Requirements: Visual Studio 2022 (any edition) with MSBuild/Roslyn and .NET Framework 4.7.2+ reference assemblies, Python 3, and draw.io Desktop (to unpack its `app.asar`). Tools are discovered automatically via `vswhere` and standard install paths; `setup-dependencies.ps1` also accepts `-Asar <path-to-app.asar>` and `-VisualStudio <path>`.
+Requirements: Visual Studio 2022 (any edition) with MSBuild/Roslyn and .NET Framework 4.7.2+ reference assemblies, Python 3, and draw.io Desktop 33.0.9 (to unpack its `app.asar`; bundled webapp is v33.0.9). Tools are discovered automatically via `vswhere` and standard install paths; `setup-dependencies.ps1` also accepts `-Asar <path-to-app.asar>`, `-VisualStudio <path>`, and `DRAWIO_OLE_ASAR`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-dependencies.ps1

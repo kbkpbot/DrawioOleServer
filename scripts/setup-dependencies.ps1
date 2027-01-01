@@ -7,6 +7,7 @@ $webapp = Join-Path $root 'webapp'; New-Item -ItemType Directory -Force $webapp 
 # 1) Extract draw.io webapp from asar (16-byte prefix + JSON header)
 function Find-DrawioAsar {
   $candidates = @(
+    $env:DRAWIO_OLE_ASAR,
     (Join-Path $env:ProgramFiles 'draw.io\resources\app.asar'),
     (Join-Path ${env:ProgramFiles(x86)} 'draw.io\resources\app.asar'),
     (Join-Path $env:LOCALAPPDATA 'Programs\draw.io\resources\app.asar')
@@ -37,7 +38,7 @@ p = r'$asar'; out = r'$webapp'
 with open(p,'rb') as f:
     f.read(16)
     hdr,end = json.JSONDecoder().raw_decode(f.read(1400000).decode('utf-8',errors='replace'))
-base = 16 + end
+base = 16 + ((end + 3) // 4) * 4
 node = hdr
 for k in ['drawio','src','main','webapp']: node = node['files'][k]
 def extract(node, rel):
@@ -59,20 +60,32 @@ if (-not (Test-Path (Join-Path $webapp 'index.html'))) { throw 'webapp extractio
 $pre = Join-Path $webapp 'js\PreConfig.js'
 if (-not (Test-Path $pre)) { throw 'PreConfig.js missing in extracted webapp' }
 $preText = [IO.File]::ReadAllText($pre)
-$preText = $preText.Replace("window.EXPORT_URL = 'REPLACE_WITH_YOUR_IMAGE_SERVER';", 'window.EXPORT_URL = null;')
-$preText = $preText.Replace("window.PLANT_URL = 'REPLACE_WITH_YOUR_PLANTUML_SERVER';", 'window.PLANT_URL = null;')
+$preText = [regex]::Replace($preText, "(window\.\w+_URL\s*=\s*)'REPLACE_WITH_YOUR_[^']*'", '${1}null')
+# draw.io 33.x removed PLANT_URL; keep an explicit null for verify-offline.ps1 and safety.
+if ($preText -notmatch 'window\.PLANT_URL\s*=') {
+  $preText = $preText.Replace('window.DRAWIO_BASE_URL', "window.PLANT_URL = null;`r`nwindow.DRAWIO_BASE_URL")
+}
 [IO.File]::WriteAllText($pre, $preText)
 if ($preText -match 'REPLACE_WITH_YOUR_') { throw 'Offline URL placeholders remain in PreConfig.js' }
 
 # Tighten the bundled CSP: the stock draw.io policy allows draw.io/diagrams.net/Google Fonts
 # and arbitrary external images. We enforce a hard offline boundary in WebView2 as well.
+# 24.x injects CSP in index.html via mxmeta(); 33.x moves it to bootstrap.js (Electron-only),
+# so inject a strict HTML meta tag in that case.
 $idx = Join-Path $webapp 'index.html'
 if (-not (Test-Path $idx)) { throw 'index.html missing in extracted webapp' }
 $idxText = [IO.File]::ReadAllText($idx)
 $strictCsp = "connect-src \'self\'; img-src \'self\' data:; media-src \'self\' data:; font-src \'self\' data:; frame-src \'none\'; style-src \'self\' \'unsafe-inline\';"
-$idxText = [regex]::Replace($idxText, "connect-src[^;]*; img-src[^;]*; media-src[^;]*; font-src[^;]*; frame-src[^;]*; style-src[^;]*;", $strictCsp)
+if ($idxText -match "connect-src[^;]*; img-src[^;]*;") {
+  $idxText = [regex]::Replace($idxText, "connect-src[^;]*; img-src[^;]*; media-src[^;]*; font-src[^;]*; frame-src[^;]*; style-src[^;]*;", $strictCsp)
+} else {
+  $cspPlain = $strictCsp.Replace("\'", "'")
+  $meta = '<meta http-equiv="Content-Security-Policy" content="default-src ''self''; script-src ''self'' ''unsafe-inline'' ''unsafe-eval''; ' +
+          $cspPlain + ' base-uri ''none''; child-src ''self''; object-src ''none'';">'
+  $idxText = $idxText.Replace('<meta charset="utf-8">', ('<meta charset="utf-8">' + "`r`n    " + $meta))
+}
 [IO.File]::WriteAllText($idx, $idxText)
-if ($idxText -notmatch "connect-src \\'self\\'; img-src \\'self\\' data:;") { throw 'Offline CSP not applied to index.html' }
+if ($idxText -notmatch "connect-src.*'self';\s*img-src.*'self' data:;") { throw 'Offline CSP not applied to index.html' }
 
 # 2) Download NuGet packages and extract runtime DLLs (pinned SHA256)
 function Get-NugetDll($id, $version, $entry, $target, $sha256) {
