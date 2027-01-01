@@ -90,6 +90,11 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 v1.2.0 发布
+
+- tag `v1.2.0`（`3202d3e`），GitHub Release「v1.2.0 — Word 编辑回流、Excel/WPS 回归与官方 COM 接口契约加固」，附带 `DrawioOleServer-v1.2.0-win-x64.zip`（31.2 MB，2552 entries）。
+- 中英文 README 与 `docs/AGENT-HANDOVER.md` 下载链接/打包命令已同步至 v1.2.0。
+
 ## 2027-01-01 机器级安装后回归测试
 
 - 三处副本 `out/`、`%LOCALAPPDATA%\DrawioOleServer`、`C:\Program Files\DrawioOleServer` SHA256 一致（`D06168081A0E...`，125952 B）；HKCU / HKLM `verify-registry.ps1` 均 `REGISTRY OK`。
