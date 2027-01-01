@@ -90,6 +90,14 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 Excel / WPS 表格与文字嵌入验证
+
+- 新增 `scripts/test-excel-and-others.ps1`（120 秒 watchdog）并纳入全量验收，覆盖三类宿主：
+  - **Microsoft Excel**（`OLEObjects().Add('DrawioOle.Document', ...)`）：插入、缩放至 600 pt、双击激活编辑器、删除图形 + `Ctrl+S`、`$wb.Save()`；`.xlsx` 内 `xl/embeddings/oleObject1.bin` 不含已删图形、`xl/media/image1.emf` 更新为 128 B。
+  - **WPS 表格**（`KET.Application`）：插入并保存 `.xlsx`，`oleObject1.bin` 13312 B、`image1.emf` 4412 B。
+  - **WPS 文字**（`KWPS.Application`）：`InlineShapes.AddOLEObject` 插入、缩放至 400×240 pt、保存 `.docx`，`oleObject1.bin` 13312 B、`image1.emf` 4412 B。
+- 加上原有的 PowerPoint、WPS 演示、Word，已覆盖 Office/WPS 四大组件与三大文档类型。
+
 ## 2027-01-01 Word 编辑回流根因与修复
 
 - **现象**：Word 中插入/缩放/双击激活及编辑器保存均正常，但修改后关闭编辑器时 Word 弹出「Word 出现问题。此操作完成后无法撤消。是否继续?」；点「是」后 `.docx` 内 `word/embeddings/oleObject1.bin` 为 0 字节、`word/media/image1.emf` 不更新，点「否」则后续 COM 保存报 `RPC_E_CALL_REJECTED`。
