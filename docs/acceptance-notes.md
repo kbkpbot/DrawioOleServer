@@ -132,6 +132,14 @@
 - tag `v1.2.0`（`3202d3e`），GitHub Release「v1.2.0 — Word 编辑回流、Excel/WPS 回归与官方 COM 接口契约加固」，附带 `DrawioOleServer-v1.2.0-win-x64.zip`（31.2 MB，2552 entries）。
 - 中英文 README 与 `docs/AGENT-HANDOVER.md` 下载链接/打包命令已同步至 v1.2.0。
 
+## 2027-01-01 Word「由文件创建」双击显示默认图（显示已修复，保存回流仍有宿主限制）
+
+- **现象**：Word 新建文档，通过「由文件创建」插入 `图1.15_模型火车控制系统.drawio`，预览 EMF 正确（62500 B）；双击打开编辑器却显示默认「Hello draw.io OLE」。
+- **服务端实例追踪证据**：Word 插入时依次创建 `#21083178`（`IPersistFile.Load`）、`#34826618`（`IPersistStorage.Load`）、`#21454193`（`IPersistStorage.Load`，均载入 `host="Electron"` 的图1.15 XML）并调用 `IOleObject.Close(0)`；2 秒后双击激活时**新建** `#3741682`，仅 `SetClientSite` / `SetHostNames` / `DoVerb(-2)`，**未调用 `IPersistStorage::Load` 或 `InitNew`**，故该实例 `m_data.Xml` 为默认模板（553 字符）。PowerPoint / WPS 在 `DoVerb` 前总会调用 `IPersistStorage::Load`，因此不受影响。
+- **依据**：[IPersistStorage::Load](https://learn.microsoft.com/en-us/windows/win32/api/objidl/nf-objidl-ipersiststorage-load)（默认处理程序调用 Load 时对象进入 running 状态）、[OleCreateDefaultHandler](https://learn.microsoft.com/en-us/windows/win32/api/ole2/nf-ole2-olecreatedefaulthandler)、[IOleObject::DoVerb](https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nf-oleidl-ioleobject-doverb)（对象进入运行态应登记 ROT）。本服务器为独立顶层窗口的 EXE 本地服务器，Word 默认处理程序在服务器已运行时跳过对新实例的 Load，直接委派 `DoVerb`。
+- **显示修复**：`OleObject.cs` 增加 Word 实例状态缓存（`RememberWordData` / `RestoreWordActivationData`），仅对未初始化且 `SetHostNames` 为 Microsoft Word 的激活实例恢复最近载入的图 XML。截图 `out/word-file-repro-editor.png` 目视确认编辑器正确显示图1.15（列车、道岔、枕木与曲线）。9 套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`。
+- **残留限制（待决策）**：该激活实例没有容器 `IStorage`（`HandsOff`、`m_stg=null`），即使恢复显示，Word 默认处理程序也不向该实例委派 `IPersistStorage::Save`；`SaveAs2` 后 `word/embeddings/oleObject1.bin` 为 0 B（未修改时同样复现）。试验过沿用缓存 `IStorage`、保留已加载对象不 Close、移除 `OLEMISC_SIMPLEFRAME` 均不能改变 Word 的激活绑定。彻底解决需修改 OLE 激活架构（如自定义 in-process handler / ROT 登记），属独立专项；当前建议 Word 中优先「新建对象 → DrawioOle.Document」或直接用 PowerPoint / WPS 由文件插入并编辑保存。
+
 ## 2027-01-01 Word COM `SaveAs2` 挂起的解决办法（官方资料检索）
 
 - **现象**：Word COM 自动化中插入 OLE 后调用 `$sh.OLEFormat.Activate()`，再 `SaveAs2` 会间歇挂起；服务器日志在 `ForceRefreshPreview` 后无待处理 COM 调用，WinDbg 显示 Word 工作线程停在 `mso`/`mso20win32client` 的 `WaitForSingleObjectEx`，主线程仍在正常消息循环。即使不修改图形也会复现，而 WPS 文字相同流程 39 ms 完成。

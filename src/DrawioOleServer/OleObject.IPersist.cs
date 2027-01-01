@@ -24,18 +24,20 @@ namespace DrawioOleServer
             SetStorage(pStg);
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStg, ref clsid);
-            lock (m_sync) { OleStorage.SaveTo(pStg, m_data); m_dirty = false; m_storageMode = StorageMode.Normal; }
+            lock (m_sync) { OleStorage.SaveTo(pStg, m_data); m_dirty = false; m_storageMode = StorageMode.Normal; m_initialized = true; }
             return Native.S_OK;
         }
         public int Load(IStorage pStg)
         {
             Program.NoteActivity();
-            Program.LogWrite("IPersistStorage.Load");
+            Program.LogWrite("IPersistStorage.Load #" + GetHashCode());
             SetStorage(pStg);
             DiagramData data = OleStorage.LoadFrom(pStg);
             string svg = IsValidEmf(data.PreviewEmf) ? null : PreviewRenderer.RenderSvg(data.Xml, 15000);
+            string hostForCache;
             lock (m_sync)
             {
+                hostForCache = m_containerApp;
                 m_data = data;
                 if (IsValidEmf(m_data.PreviewEmf))
                 {
@@ -56,7 +58,9 @@ namespace DrawioOleServer
                 else RebuildPreview(svg, null);
                 m_dirty = false;
                 m_storageMode = StorageMode.Normal;
+                m_initialized = true;
             }
+            RememberWordData(data, hostForCache);
             return Native.S_OK;
         }
         public int Save(IStorage pStgSave, int fSameAsLoad)
@@ -99,6 +103,7 @@ namespace DrawioOleServer
                     m_curFile = pszFileName;
                     RebuildPreview(svg, null);
                     m_dirty = false;
+                    m_initialized = true;
                 }
                 return Native.S_OK;
             }

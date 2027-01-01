@@ -6,11 +6,19 @@ namespace DrawioOleServer
     partial class DrawioOleObject
     {
         // --- IOleObject ---
-        public int SetClientSite(IOleClientSite pClientSite) { Program.NoteActivity(); SetSite(pClientSite); return Native.S_OK; }
+        public int SetClientSite(IOleClientSite pClientSite)
+        {
+            Program.NoteActivity();
+            Program.LogWrite("SetClientSite#" + GetHashCode() + " site=" + (pClientSite != null));
+            SetSite(pClientSite);
+            return Native.S_OK;
+        }
         public int GetClientSite(out IOleClientSite ppClientSite) { lock (m_sync) ppClientSite = m_site; return Native.S_OK; }
         public int SetHostNames(string szContainerApp, string szContainerObj)
         {
-            lock (m_sync) m_containerApp = szContainerApp ?? "";
+            DiagramData data;
+            lock (m_sync) { m_containerApp = szContainerApp ?? ""; data = m_data; }
+            RememberWordData(data, m_containerApp);
             Program.LogWrite("SetHostNames app=" + szContainerApp + " obj=" + szContainerObj);
             return Native.S_OK;
         }
@@ -51,7 +59,7 @@ namespace DrawioOleServer
 
         public int DoVerb(int iVerb, IntPtr lpmsg, IOleClientSite pActiveSite, int lindex, IntPtr hwndParent, IntPtr lprcPosRect)
         {
-            Program.LogWrite("DoVerb " + iVerb);
+            Program.LogWrite("DoVerb " + iVerb + " #" + GetHashCode() + " xmlLen=" + (m_data.Xml == null ? 0 : m_data.Xml.Length));
             Program.NoteActivity();
             if (pActiveSite != null) SetSite(pActiveSite);
             if (iVerb == Native.OLEIVERB_PRIMARY || iVerb == Native.OLEIVERB_OPEN ||
@@ -60,6 +68,7 @@ namespace DrawioOleServer
                 IntPtr ownerHwnd = hwndParent;
                 IOleClientSite clientSite;
                 lock (m_sync) clientSite = m_site;
+                RestoreWordActivationData();
                 if (ownerHwnd == IntPtr.Zero && clientSite != null)
                 {
                     IOleInPlaceSite site = clientSite as IOleInPlaceSite;

@@ -12,6 +12,14 @@ namespace DrawioOleServer
         // and must not write to its storage until SaveCompleted returns it to Normal.
         internal enum StorageMode { Normal, NoScribble, HandsOff }
 
+        // Word's default OLE handler can activate a freshly created server object via DoVerb
+        // without calling IPersistStorage::Load on that new instance when the local server is
+        // already running. Keep the last loaded/edited diagram for Word so the activation
+        // instance can recover the document's diagram instead of opening the default template.
+        static readonly object s_cacheLock = new object();
+        static DiagramData s_wordCache;
+        bool m_initialized;
+
         readonly IPreviewConverter m_preview = new SvgNetPreviewConverter();
         readonly object m_sync = new object();
         // Compound-document and data advisory connections follow the OLE advise-holder
@@ -54,6 +62,7 @@ namespace DrawioOleServer
             // Never initialize WebView2 inside IClassFactory::CreateInstance: Word imposes a
             // tight activation timeout and retries CoCreateInstance if the factory is slow.
             m_lastPreviewXml = m_data.Xml;
+            Program.LogWrite("DrawioOleObject ctor#" + GetHashCode());
         }
 
         // Lazily produce the draw.io-exported vector preview on first data/draw/save request.
@@ -76,6 +85,47 @@ namespace DrawioOleServer
         public byte[] MetafilePictWmf { get { lock (m_sync) return m_wmf; } }
         public Native.SIZE ContentExtent { get { lock (m_sync) return m_contentExtent; } }
         internal StorageMode CurrentStorageMode { get { lock (m_sync) return m_storageMode; } }
+
+        static DiagramData CloneData(DiagramData d)
+        {
+            return new DiagramData {
+                Xml = d.Xml, PreviewEmf = d.PreviewEmf, PreviewPng = d.PreviewPng,
+                ExtentHimetric = d.ExtentHimetric, ModifiedUtc = d.ModifiedUtc
+            };
+        }
+
+        internal static void RememberWordData(DiagramData data, string containerApp)
+        {
+            if (data == null || string.IsNullOrEmpty(data.Xml) ||
+                data.Xml == OleStorage.DefaultDiagramXml ||
+                containerApp == null || containerApp.IndexOf("Word", StringComparison.OrdinalIgnoreCase) < 0)
+                return;
+            lock (s_cacheLock) s_wordCache = CloneData(data);
+        }
+
+        // Word activation instance recovery: only applies to an object that never received
+        // InitNew/Load and belongs to Word, so PowerPoint/WPS/other hosts are unaffected.
+        void RestoreWordActivationData()
+        {
+            DiagramData cached;
+            lock (s_cacheLock) cached = s_wordCache;
+            if (cached == null) return;
+            lock (m_sync)
+            {
+                if (m_initialized) return;
+                if (m_containerApp == null || m_containerApp.IndexOf("Word", StringComparison.OrdinalIgnoreCase) < 0)
+                    return;
+                m_data = CloneData(cached);
+                m_initialized = true;
+                m_dirty = false;
+                ApplyLoadedExtent(m_data.ExtentHimetric);
+            }
+            string svg = PreviewRenderer.RenderSvg(cached.Xml, 15000);
+            if (!string.IsNullOrWhiteSpace(svg))
+                lock (m_sync) RebuildPreview(svg, null, false);
+            Program.LogWrite("Restored Word activation data xml=" +
+                (cached.Xml == null ? 0 : cached.Xml.Length) + " #" + GetHashCode());
+        }
         public Native.SIZE Extent { get { lock (m_sync) return m_extent; } }
         public bool ExtentFromContainer { get { lock (m_sync) return m_extentFromContainer; } }
 
@@ -246,9 +296,11 @@ namespace DrawioOleServer
                 m_data.ExtentHimetric = m_extent;
                 m_data.ModifiedUtc = DateTime.UtcNow;
                 m_dirty = true;
+                m_initialized = true;
                 m_lastPreviewXml = m_data.Xml;
                 m_notifyPending = !notify;
             }
+            RememberWordData(m_data, m_containerApp);
             Program.LogWrite("ApplyEditorResult notify=" + notify + " xml=" +
                 (m_data.Xml == null ? 0 : m_data.Xml.Length));
             if (notify) NotifyChanged();
