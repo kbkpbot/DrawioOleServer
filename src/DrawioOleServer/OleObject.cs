@@ -8,6 +8,10 @@ namespace DrawioOleServer
     partial class DrawioOleObject : IOleObject, IPersistStorage, IPersistFile,
         IViewObject2, IDataObject, IOleInPlaceObject, IOleInPlaceActiveObject
     {
+        // objidl.h IPersistStorage state machine: after Save the object enters NoScribble
+        // and must not write to its storage until SaveCompleted returns it to Normal.
+        internal enum StorageMode { Normal, NoScribble, HandsOff }
+
         readonly IPreviewConverter m_preview = new SvgNetPreviewConverter();
         readonly object m_sync = new object();
         // Compound-document and data advisory connections follow the OLE advise-holder
@@ -31,6 +35,7 @@ namespace DrawioOleServer
         bool m_extentFromContainer;
         string m_containerApp;
         IStorage m_stg;
+        StorageMode m_storageMode = StorageMode.HandsOff;
         string m_lastPreviewXml;
         bool m_notifyPending;
         bool m_layoutPending;
@@ -70,6 +75,7 @@ namespace DrawioOleServer
         public byte[] VectorPreviewEmf { get { lock (m_sync) return m_emf; } }
         public byte[] MetafilePictWmf { get { lock (m_sync) return m_wmf; } }
         public Native.SIZE ContentExtent { get { lock (m_sync) return m_contentExtent; } }
+        internal StorageMode CurrentStorageMode { get { lock (m_sync) return m_storageMode; } }
         public Native.SIZE Extent { get { lock (m_sync) return m_extent; } }
         public bool ExtentFromContainer { get { lock (m_sync) return m_extentFromContainer; } }
 
@@ -180,8 +186,13 @@ namespace DrawioOleServer
         {
             IStorage stg;
             DiagramData data;
-            lock (m_sync) { stg = m_stg; data = m_data; }
-            if (stg == null) { Program.LogWrite("SaveStorageNow: no storage"); return; }
+            StorageMode mode;
+            lock (m_sync) { stg = m_stg; data = m_data; mode = m_storageMode; }
+            if (stg == null || mode != StorageMode.Normal)
+            {
+                Program.LogWrite("SaveStorageNow: skipped mode=" + mode + " stg=" + (stg != null));
+                return;
+            }
             try
             {
                 OleStorage.SaveTo(stg, data);

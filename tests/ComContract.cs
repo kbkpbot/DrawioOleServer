@@ -53,6 +53,23 @@ static class ComContract
         Marshal.ReleaseComObject(stg);
         Console.WriteLine("  OK OleCreate");
 
+        // oleidl.h: IOleObject::GetClipboardData returns IDataObject**, not IUnknown**.
+        Guid iidOle = typeof(IOleObject).GUID;
+        object oleRaw;
+        Native.CoCreateInstance(ref clsid, IntPtr.Zero, Native.CLSCTX_LOCAL_SERVER, ref iidOle, out oleRaw);
+        IDataObject clipObj;
+        RunTests.Assert(((IOleObject)oleRaw).GetClipboardData(0, out clipObj) == Native.S_OK && clipObj != null,
+            "IOleObject.GetClipboardData returns IDataObject");
+        Native.FORMATETC clipFmt = new Native.FORMATETC {
+            cfFormat = Native.CF_UNICODETEXT, dwAspect = Native.DVASPECT_CONTENT,
+            lindex = -1, tymed = Native.TYMED_HGLOBAL
+        };
+        RunTests.Assert(clipObj.QueryGetData(ref clipFmt) == Native.S_OK,
+            "GetClipboardData IDataObject vtable works out-of-proc");
+        Marshal.ReleaseComObject(clipObj);
+        Marshal.ReleaseComObject(oleRaw);
+        Console.WriteLine("  OK GetClipboardData");
+
         // Verify IDataObject CF_ENHMETAFILE returns a playable EMF
         Native.FORMATETC fe = new Native.FORMATETC { cfFormat = Native.CF_ENHMETAFILE, dwAspect = Native.DVASPECT_CONTENT, tymed = Native.TYMED_ENHMF };
         Native.STGMEDIUM med;
@@ -168,8 +185,8 @@ static class ComContract
             IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.DV_E_ASPECT,
             "IViewObject2.Draw rejects non-content aspect");
         RunTests.Assert(view.Draw(Native.DVASPECT_CONTENT, -1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
-            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.S_OK,
-            "IViewObject2.Draw tolerates NULL bounds/DC");
+            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.E_INVALIDARG,
+            "IViewObject2.Draw rejects NULL bounds/DC with E_INVALIDARG (windowed object)");
         Native.SIZE viewSize;
         RunTests.Assert(view.GetExtent(2, -1, IntPtr.Zero, out viewSize) == Native.DV_E_ASPECT,
             "IViewObject2.GetExtent rejects non-content aspect");
@@ -181,7 +198,8 @@ static class ComContract
         uint freezeToken;
         RunTests.Assert(view.Freeze(Native.DVASPECT_CONTENT, -1, IntPtr.Zero, out freezeToken) == Native.E_NOTIMPL,
             "IViewObject2.Freeze not implemented");
-        RunTests.Assert(view.Unfreeze(0) == Native.S_OK, "IViewObject2.Unfreeze succeeds");
+        RunTests.Assert(view.Unfreeze(0) == Native.OLE_E_NOCONNECTION,
+            "IViewObject2.Unfreeze reports no frozen drawing");
         IntPtr vA = Marshal.AllocHGlobal(4), vF = Marshal.AllocHGlobal(4), vS = Marshal.AllocHGlobal(IntPtr.Size);
         RunTests.Assert(view.SetAdvise(0, 0, IntPtr.Zero) == Native.S_OK, "IViewObject2.SetAdvise NULL clears");
         // Across processes the RPC proxy/stub layer answers NULL [out] pointers with

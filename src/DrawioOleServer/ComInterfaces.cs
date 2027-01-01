@@ -14,6 +14,7 @@ namespace DrawioOleServer
         public const int MK_E_UNAVAILABLE = unchecked((int)0x800401E3);
         public const int E_FAIL = unchecked((int)0x80004005);
         public const int E_INVALIDARG = unchecked((int)0x80070057);
+        public const int E_POINTER = unchecked((int)0x80004003);
         public const int DV_E_FORMATETC = unchecked((int)0x80040064);
         // winerror.h: DV_E_DVASPECT = 0x8004006B (0x80040066 is DV_E_STGMEDIUM).
         public const int DV_E_ASPECT = unchecked((int)0x8004006B);
@@ -52,6 +53,10 @@ namespace DrawioOleServer
         public const uint ADVF_NODATA = 1;
         public const uint ADVF_PRIMEFIRST = 2;
         public const uint ADVF_ONLYONCE = 4;
+        public const uint ADVF_DATAONSTOP = 64;
+        public const uint USERCLASSTYPE_FULL = 1;
+        public const uint USERCLASSTYPE_SHORT = 2;
+        public const uint USERCLASSTYPE_APPNAME = 3;
         public const uint WM_APP = 0x8000;
         public const uint WM_RUN_ON_STA = WM_APP + 1;
 
@@ -210,7 +215,7 @@ namespace DrawioOleServer
         [PreserveSig] int SetMoniker(uint dwWhichMoniker, IntPtr pmk);
         [PreserveSig] int GetMoniker(uint dwAssign, uint dwWhichMoniker, out IntPtr ppmk);
         [PreserveSig] int InitFromData(IntPtr pDataObject, int fCreation, uint dwReserved);
-        [PreserveSig] int GetClipboardData(uint dwReserved, out IntPtr ppDataObject);
+        [PreserveSig] int GetClipboardData(uint dwReserved, [MarshalAs(UnmanagedType.Interface)] out IDataObject ppDataObject);
         [PreserveSig] int DoVerb(int iVerb, IntPtr lpmsg, [MarshalAs(UnmanagedType.Interface)] IOleClientSite pActiveSite, int lindex, IntPtr hwndParent, IntPtr lprcPosRect);
         [PreserveSig] int EnumVerbs(out IEnumOLEVERB ppEnumOleVerb);
         [PreserveSig] int Update();

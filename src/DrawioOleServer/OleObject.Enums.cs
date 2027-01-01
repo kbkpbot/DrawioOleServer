@@ -18,6 +18,10 @@ namespace DrawioOleServer
         EnumFormatEtcImpl(int index) { m_index = index; }
         public int Next(uint celt, IntPtr rgelt, IntPtr pceltFetched)
         {
+            // IEnumXXXX::Next: pceltFetched may be NULL only when celt == 1; rgelt must
+            // always point to a buffer of celt elements.
+            if (celt > 0 && rgelt == IntPtr.Zero) return Native.E_POINTER;
+            if (celt > 1 && pceltFetched == IntPtr.Zero) return Native.E_INVALIDARG;
             uint fetched = 0;
             int size = Marshal.SizeOf(typeof(Native.FORMATETC));
             while (fetched < celt && m_index < m_items.Length)
@@ -52,6 +56,8 @@ namespace DrawioOleServer
         EnumOleVerbImpl(int index) { m_index = index; }
         public int Next(uint celt, IntPtr rgelt, IntPtr pceltFetched)
         {
+            if (celt > 0 && rgelt == IntPtr.Zero) return Native.E_POINTER;
+            if (celt > 1 && pceltFetched == IntPtr.Zero) return Native.E_INVALIDARG;
             uint fetched = 0;
             int size = Marshal.SizeOf(typeof(Native.OLEVERB));
             while (fetched < celt && m_index < m_items.Length)

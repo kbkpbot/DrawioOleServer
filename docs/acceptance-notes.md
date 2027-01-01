@@ -90,6 +90,13 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-01 官方 COM 接口契约审核与整改
+
+- 依据 Microsoft Learn `oleidl.h` / `objidl.h` 逐项核对 16 个接口的 IID、方法顺序、参数封送与返回码，详见 `docs/com-interface-audit.md`。
+- 修复 8 项偏差：`IOleObject::GetClipboardData` 返回 `IDataObject*`、`IPersistFile` 的 `GetCurFile`/`SaveCompleted`/`Save(NULL,TRUE)`、`IPersistStorage` Normal/NoScribble/HandsOff 状态机、`IViewObject::Draw` 拒绝 NULL bounds/DC、`Unfreeze` 返回 `OLE_E_NOCONNECTION`、视图 `SetAdvise` 拒绝 `ADVF_DATAONSTOP`、`IEnum*::Next` 空指针校验、`GetUserType` 按 `USERCLASSTYPE` 分配、`SetExtent` 非法 aspect 返回 `E_INVALIDARG`。
+- 保留 `IDataObject::DAdvise` 对通配符建议与高位 `advf` 的宽松接受（PowerPoint 实测传 `0xC0000002`）。
+- 验证：9 套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`；Word 服务端日志确认 `SaveStorageNow` → `IPersistStorage.Save` → `SaveCompleted`（Normal）。
+
 ## 2027-01-01 Excel / WPS 表格与文字嵌入验证
 
 - 新增 `scripts/test-excel-and-others.ps1`（120 秒 watchdog）并纳入全量验收，覆盖三类宿主：

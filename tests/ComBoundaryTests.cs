@@ -181,9 +181,9 @@ static class ComBoundaryTests
             "GetExtent returns default extent");
 
         Native.SIZE badAspectSize = new Native.SIZE { cx = 12345, cy = 6789 };
-        ole.SetExtent(2, ref badAspectSize);
-        RunTests.Assert(obj.Extent.cx == EditorCanvas.DefaultExtent.cx && !obj.ExtentFromContainer,
-            "SetExtent with invalid aspect does not change extent");
+        RunTests.Assert(ole.SetExtent(2, ref badAspectSize) == Native.E_INVALIDARG &&
+            obj.Extent.cx == EditorCanvas.DefaultExtent.cx && !obj.ExtentFromContainer,
+            "SetExtent with invalid aspect returns E_INVALIDARG and does not change extent");
         Native.SIZE zero = new Native.SIZE { cx = 0, cy = 100 };
         ole.SetExtent(Native.DVASPECT_CONTENT, ref zero);
         RunTests.Assert(obj.Extent.cx == EditorCanvas.DefaultExtent.cx && !obj.ExtentFromContainer,
@@ -219,7 +219,15 @@ static class ComBoundaryTests
             "GetUserType returns string pointer");
         string userType = Marshal.PtrToStringUni(typePtr);
         Marshal.FreeCoTaskMem(typePtr);
-        RunTests.Assert(userType == "Draw.io Diagram", "GetUserType text");
+        RunTests.Assert(userType == "Draw.io Diagram", "GetUserType FULL text");
+        RunTests.Assert(ole.GetUserType(2, out typePtr) == Native.S_OK &&
+            Marshal.PtrToStringUni(typePtr) == "Draw.io", "GetUserType SHORT text");
+        Marshal.FreeCoTaskMem(typePtr);
+        RunTests.Assert(ole.GetUserType(3, out typePtr) == Native.S_OK &&
+            Marshal.PtrToStringUni(typePtr) == "DrawioOleServer", "GetUserType APPNAME text");
+        Marshal.FreeCoTaskMem(typePtr);
+        RunTests.Assert(ole.GetUserType(99, out typePtr) == Native.E_INVALIDARG && typePtr == IntPtr.Zero,
+            "GetUserType rejects unknown form");
 
         IntPtr moniker;
         RunTests.Assert(ole.GetMoniker(1 /*ONLYIFTHERE*/, 1, out moniker) == Native.S_OK && moniker == IntPtr.Zero,
@@ -231,10 +239,15 @@ static class ComBoundaryTests
         RunTests.Assert(ole.Update() == Native.S_OK, "Update succeeds");
         RunTests.Assert(ole.SetColorScheme(IntPtr.Zero) == Native.S_OK, "SetColorScheme succeeds");
 
-        IntPtr clip;
-        RunTests.Assert(ole.GetClipboardData(0, out clip) == Native.S_OK && clip != IntPtr.Zero,
-            "GetClipboardData returns an IUnknown");
-        if (clip != IntPtr.Zero) Marshal.Release(clip);
+        IDataObject clip;
+        Native.FORMATETC clipFmt = new Native.FORMATETC {
+            cfFormat = Native.CF_UNICODETEXT, dwAspect = Native.DVASPECT_CONTENT,
+            lindex = -1, tymed = Native.TYMED_HGLOBAL
+        };
+        RunTests.Assert(ole.GetClipboardData(0, out clip) == Native.S_OK && clip != null &&
+            clip.QueryGetData(ref clipFmt) == Native.S_OK,
+            "GetClipboardData returns a usable IDataObject");
+        if (clip != null && Marshal.IsComObject(clip)) Marshal.ReleaseComObject(clip);
         RunTests.Assert(ole.DoVerb(12345, IntPtr.Zero, null, 0, IntPtr.Zero, IntPtr.Zero) == Native.E_NOTIMPL,
             "DoVerb rejects unknown verb");
         RunTests.Assert(ole.DoVerb(Native.OLEIVERB_SHOW, IntPtr.Zero, null, 0, IntPtr.Zero, IntPtr.Zero) == Native.S_OK &&
@@ -312,8 +325,10 @@ static class ComBoundaryTests
         var fobj = new DrawioOleObject();
         var pf = (IPersistFile)fobj;
         IntPtr cur;
-        RunTests.Assert(pf.GetCurFile(out cur) == Native.E_FAIL && cur == IntPtr.Zero,
-            "GetCurFile fails before any file is bound");
+        RunTests.Assert(pf.GetCurFile(out cur) == Native.S_FALSE && cur != IntPtr.Zero &&
+            Marshal.PtrToStringUni(cur) == "*.drawio",
+            "GetCurFile returns default save prompt before any file is bound");
+        Marshal.FreeCoTaskMem(cur);
         RunTests.Assert(pf.Load("", 0) == Native.E_FAIL, "Load empty path fails");
         RunTests.Assert(pf.Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "boundary-missing.drawio"), 0) == Native.E_FAIL,
             "Load missing file fails");
@@ -336,8 +351,10 @@ static class ComBoundaryTests
         RunTests.Assert(written.Contains("<mxfile") && written.Contains("Hello draw.io OLE"),
             "Saved .drawio contains diagram XML");
         IntPtr curAfter;
-        RunTests.Assert(pf.GetCurFile(out curAfter) == Native.E_FAIL && curAfter == IntPtr.Zero,
+        RunTests.Assert(pf.GetCurFile(out curAfter) == Native.S_FALSE && curAfter != IntPtr.Zero &&
+            Marshal.PtrToStringUni(curAfter) == "*.drawio",
             "Save fRemember=0 does not bind current file");
+        Marshal.FreeCoTaskMem(curAfter);
         RunTests.Assert(fobj.IsDirty() == Native.S_FALSE && ((IOleObject)fobj).IsUpToDate() == Native.S_OK,
             "Save clears dirty state");
         RunTests.Assert(pf.IsDirty() == Native.S_FALSE, "IPersistFile.IsDirty mirrors clean state");
@@ -350,6 +367,46 @@ static class ComBoundaryTests
         string curPath = Marshal.PtrToStringUni(cur2);
         Marshal.FreeCoTaskMem(cur2);
         RunTests.Assert(curPath == out2, "GetCurFile returns bound path");
+
+        // objidl.h: Save(NULL, TRUE) saves to the current file; SaveCompleted can bind a
+        // different current file; Save(NULL, FALSE) has no target.
+        File.WriteAllText(out2, "stale");
+        RunTests.Assert(pf.Save(null, 1) == Native.S_OK &&
+            File.ReadAllText(out2).Contains("<mxfile"),
+            "Save(NULL, TRUE) writes current file");
+        RunTests.Assert(pf.Save(null, 0) == Native.E_INVALIDARG,
+            "Save(NULL, FALSE) rejects missing target");
+        string out3 = Path.Combine(dir, "boundary-save3.drawio");
+        RunTests.Assert(pf.SaveCompleted(out3) == Native.S_OK, "SaveCompleted succeeds");
+        IntPtr cur3;
+        RunTests.Assert(pf.GetCurFile(out cur3) == Native.S_OK && Marshal.PtrToStringUni(cur3) == out3,
+            "SaveCompleted binds new current file");
+        Marshal.FreeCoTaskMem(cur3);
+        RunTests.Assert(pf.SaveCompleted(null) == Native.S_OK, "SaveCompleted(NULL) succeeds");
+        IntPtr cur4;
+        RunTests.Assert(pf.GetCurFile(out cur4) == Native.S_OK && Marshal.PtrToStringUni(cur4) == out3,
+            "SaveCompleted(NULL) keeps current file");
+        Marshal.FreeCoTaskMem(cur4);
+
+        // objidl.h IPersistStorage state machine: Normal -> NoScribble (Save) -> Normal
+        // (SaveCompleted) -> HandsOff (HandsOffStorage).
+        string stgPath = Path.Combine(dir, "boundary-mode.bin");
+        IStorage stg;
+        Native.StgCreateDocfile(stgPath, 0x1000 | 0x2 | 0x10, 0, out stg);
+        RunTests.Assert(persistStorage.InitNew(stg) == Native.S_OK &&
+            obj.CurrentStorageMode == DrawioOleObject.StorageMode.Normal,
+            "InitNew enters Normal storage mode");
+        RunTests.Assert(persistStorage.Save(stg, 1) == Native.S_OK &&
+            obj.CurrentStorageMode == DrawioOleObject.StorageMode.NoScribble,
+            "IPersistStorage.Save enters NoScribble mode");
+        RunTests.Assert(persistStorage.SaveCompleted(null) == Native.S_OK &&
+            obj.CurrentStorageMode == DrawioOleObject.StorageMode.Normal,
+            "SaveCompleted(NULL) returns to Normal mode");
+        RunTests.Assert(persistStorage.HandsOffStorage() == Native.S_OK &&
+            obj.CurrentStorageMode == DrawioOleObject.StorageMode.HandsOff,
+            "HandsOffStorage enters HandsOff mode");
+        Marshal.ReleaseComObject(stg);
+        try { File.Delete(stgPath); } catch { }
 
         string invalidPath = Path.Combine(dir, "boundary-no-such-dir", "file.drawio");
         RunTests.Assert(pf.Save(invalidPath, 1) == Native.E_FAIL, "Save to missing directory fails");
@@ -434,7 +491,10 @@ static class ComBoundaryTests
             uint token;
             RunTests.Assert(view.Freeze(Native.DVASPECT_CONTENT, -1, IntPtr.Zero, out token) == Native.E_NOTIMPL && token == 0,
                 "IViewObject2.Freeze not implemented");
-            RunTests.Assert(view.Unfreeze(0) == Native.S_OK, "IViewObject2.Unfreeze succeeds");
+            RunTests.Assert(view.SetAdvise(Native.DVASPECT_CONTENT, Native.ADVF_DATAONSTOP, IntPtr.Zero) == Native.E_INVALIDARG,
+                "SetAdvise rejects ADVF_DATAONSTOP");
+            RunTests.Assert(view.Unfreeze(0) == Native.OLE_E_NOCONNECTION,
+                "IViewObject2.Unfreeze reports OLE_E_NOCONNECTION when not frozen");
         }
         finally
         {

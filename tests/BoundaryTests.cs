@@ -442,6 +442,10 @@ static class BoundaryTests
             RunTests.Assert(second.cfFormat == Native.CF_METAFILEPICT, "original enumerator continues at METAFILEPICT");
             RunTests.Assert(fmt.Reset() == Native.S_OK && fmt.Next(8, buf, cnt) == Native.S_FALSE &&
                 Marshal.ReadInt32(cnt) == 5, "enumerates exactly five formats then S_FALSE");
+            RunTests.Assert(fmt.Next(1, IntPtr.Zero, cnt) == Native.E_POINTER,
+                "FORMATETC Next rejects NULL rgelt");
+            RunTests.Assert(fmt.Next(2, buf, IntPtr.Zero) == Native.E_INVALIDARG,
+                "FORMATETC Next rejects NULL pceltFetched when celt > 1");
 
             var verb = new EnumOleVerbImpl();
             RunTests.Assert(verb.Skip(uint.MaxValue) == Native.S_FALSE, "verb huge Skip does not overflow");
@@ -462,6 +466,10 @@ static class BoundaryTests
                 RunTests.Assert(verb.Next(1, vbuf, IntPtr.Zero) == Native.S_FALSE, "verb Next at end is S_FALSE");
                 RunTests.Assert(verb.Reset() == Native.S_OK && verb.Next(1, vbuf, IntPtr.Zero) == Native.S_OK,
                     "verb Next(1) tolerates NULL pceltFetched");
+                RunTests.Assert(verb.Next(1, IntPtr.Zero, cnt) == Native.E_POINTER,
+                    "verb Next rejects NULL rgelt");
+                RunTests.Assert(verb.Next(2, vbuf, IntPtr.Zero) == Native.E_INVALIDARG,
+                    "verb Next rejects NULL pceltFetched when celt > 1");
             }
             finally { Marshal.FreeHGlobal(vbuf); }
         }

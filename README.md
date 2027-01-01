@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-An out-of-process Windows OLE local server that embeds draw.io diagrams into Word, PowerPoint and WPS like Visio objects. An inactive object displays a cached **true-vector EMF/WMF preview**; double-clicking opens an **independent, fully offline draw.io editor**, and saving writes the XML and refreshed preview back into the OLE compound document.
+An out-of-process Windows OLE local server that embeds draw.io diagrams into Word, PowerPoint, Excel and WPS like Visio objects. An inactive object displays a cached **true-vector EMF/WMF preview**; double-clicking opens an **independent, fully offline draw.io editor**, and saving writes the XML and refreshed preview back into the OLE compound document.
 
 ## Screenshots
 
@@ -87,11 +87,11 @@ The install directory is configurable with `-Dest <path>` on any drive (must be 
 | `PreviewConverter.cs` / `EditorCanvas.cs` / `EditorLanguage.cs` | SVG→vector EMF/WMF, content-adaptive extent, system-language mapping |
 | `OleStorage.cs` / `PersistFile.cs` | Compound-document streams and `.drawio`/`.xml`/`.png` readers |
 
-All PowerShell scripts are pure ASCII (Windows PowerShell 5.1 compatible). Detailed design notes, pitfalls and verification history are in `docs/HANDOVER.md`, `docs/AGENT-HANDOVER.md` and `docs/acceptance-notes.md` (currently Chinese).
+All PowerShell scripts are pure ASCII (Windows PowerShell 5.1 compatible). Detailed design notes, pitfalls, official COM interface audit and verification history are in `docs/HANDOVER.md`, `docs/AGENT-HANDOVER.md`, `docs/com-interface-audit.md` and `docs/acceptance-notes.md` (currently Chinese).
 
 ## Known limitations
 
-- Windows x64 only. Word, PowerPoint and WPS are all verified for insert, activate, edit and save-back; the hidden WebView2 preview renderer passes `--disable-gpu-sandbox` by default to work around GPU-process sandbox rejections (`0xC0000022`) on some Windows 10 / driver combinations (override with `DRAWIO_OLE_BROWSER_ARGS`).
+- Windows x64 only. Word, PowerPoint, Excel and WPS (Writer, Presentation, Spreadsheets) are all verified for insert, activate, edit and save-back; the hidden WebView2 preview renderer passes `--disable-gpu-sandbox` by default to work around GPU-process sandbox rejections (`0xC0000022`) on some Windows 10 / driver combinations (override with `DRAWIO_OLE_BROWSER_ARGS`).
 - At Windows display scaling above 100 %, PowerPoint's conversion of `CF_METAFILEPICT` into its cached EMF can double the frame while keeping 96-DPI records, leaving blank margins around the drawing. At 100 % scaling the preview fits the content tightly (see `scripts/verify-content-fit.ps1`).
 - WPS cannot open `.drawio` file names containing multiple dots (e.g. `图1.15_model.drawio`); PowerPoint is unaffected.
 

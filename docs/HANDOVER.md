@@ -12,7 +12,7 @@
 - 双击对象弹出**独立顶层 draw.io 编辑窗口**（离线、WebView2 + 内置 draw.io webapp），右上角 X 可关闭，关闭后再次双击可重新打开；
 - 编辑保存后图 XML 与预览回流到文档中的 OLE 复合文档；文档可独立分发。
 
-**当前状态（2027-01-01）：功能可用，Word 插入/预览/缩放/激活/编辑保存回流均已实测通过（见 §6 与验收记录）。** 两轮审核整改（`aff5275`、`f424a30`）之后又完成了：Word `0xc0000374` 堆损坏根因修复（`IDataObject::GetCanonicalFormatEtc` 必须把 `ptd` 置 NULL 并返回 `DATA_S_SAMEFORMATETC=0x00040130`）、严格 COM 审核与边界测试（9 个套件 `ALL PASS`）、每用户/机器级双安装（HKCU 优先、HKCU 缺失回退 HKLM，rpcss 会缓存路径）、WebView2 GPU 沙箱兼容（`--disable-gpu-sandbox`，否则部分机器编辑器一片空白）。最新 `scripts/acceptance.ps1` 已重跑通过（`ACCEPTANCE PASS`，PowerPoint/WPS 端到端 + 离线流量实证 + 无服务器查看），Word 插入/激活冒烟通过。
+**当前状态（2027-01-01）：功能可用，Word / PowerPoint / Excel / WPS 插入、预览、缩放、激活、编辑保存回流均已实测通过（见 §6 与验收记录）；已按 Microsoft Learn 官方接口说明完成 COM 契约审核与整改（`docs/com-interface-audit.md`）。** 两轮审核整改（`aff5275`、`f424a30`）之后又完成了：Word `0xc0000374` 堆损坏根因修复（`IDataObject::GetCanonicalFormatEtc` 必须把 `ptd` 置 NULL 并返回 `DATA_S_SAMEFORMATETC=0x00040130`）、严格 COM 审核与边界测试（9 个套件 `ALL PASS`）、每用户/机器级双安装（HKCU 优先、HKCU 缺失回退 HKLM，rpcss 会缓存路径）、WebView2 GPU 沙箱兼容（`--disable-gpu-sandbox`，否则部分机器编辑器一片空白）。最新 `scripts/acceptance.ps1` 已重跑通过（`ACCEPTANCE PASS`，PowerPoint/WPS 端到端 + 离线流量实证 + 无服务器查看），Word 插入/激活冒烟通过。
 
 ## 2. 文件结构地图
 
@@ -21,6 +21,7 @@
 | `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md` | 设计规格（权威需求来源） |
 | `docs/superpowers/plans/2026-12-30-ole-drawio-server.md` | 8 任务实施计划 |
 | `docs/acceptance-notes.md` | 各轮验收记录与已知限制 |
+| `docs/com-interface-audit.md` | 对照 Microsoft Learn 官方接口的契约审核与整改记录 |
 | `build.ps1` | Roslyn `csc.exe` 编译 Server 与 Tests，每次同步 vendor/webapp/fixtures 到 `out/`；cx `/win32icon:webapp\favicon.ico` |
 | `scripts/setup-dependencies.ps1` | 从本机 draw.io Desktop `app.asar` 解包 webapp；下载 SVG.NET 等 NuGet DLL 到 `vendor/` |
 | `scripts/register.ps1` / `verify-registry.ps1` | HKCU/HKLM 注册与 13 项严格校验（含 `.drawio` PersistentHandler） |
@@ -145,6 +146,7 @@ Invoke-TestSuite @('all')
 - 2027-01-01 编辑器窗口自适应屏幕：`EditorWindow.Create` 按 `SystemInformation.WorkingArea`（进程已 DPI 感知，返回物理像素）居中取 72%×78% 工作区大小并用 `GetClientRect` 设置 WebView2 边界，避免固定 1100×720 在 200% 缩放下过小；`test-close-prompt.ps1` 拆分为三个独立子进程用例消除 COM 实例复用抖动，MessageBox 改为枚举子 Button 直接点击。
 - 2026-12-31 Word 兼容性排查：`DrawioOleObject` 构造不再同步初始化 WebView2/预览，改为首次 `GetData` / `IViewObject::Draw` / `IPersistStorage::Save` 时懒加载（`EnsurePreview`），显著缩短 `IClassFactory::CreateInstance` 耗时；`IOleObject::GetMoniker` 按规范返回 `S_OK`+NULL / `MK_E_UNAVAILABLE`；修正 `OLEMISC_SIMPLEFRAME` 常量与 `GetMiscStatus`；`ADVF_PRIMEFIRST` 数据通知改由 STA 异步投递避免 RPC 栈重入。Word 激活限制见第 6 节。
 
+- 2027-01-01 官方接口契约审核：`IOleObject::GetClipboardData` 必须返回 `IDataObject*`（非 `IUnknown*`）；`IPersistFile::GetCurFile` 无文件时返回 `S_FALSE` + `"*.drawio"`，`SaveCompleted` 绑定新文件、`Save(NULL, TRUE)` 写当前文件；`IPersistStorage` 须维护 Normal/NoScribble/HandsOff 状态，`SaveStorageNow` 只在 Normal 写；窗口化对象的 `IViewObject::Draw` 不接受 NULL bounds/DC（`E_INVALIDARG`），`Unfreeze` 在未冻结时返回 `OLE_E_NOCONNECTION`；`IEnum*::Next` 须校验空指针。详见 `docs/com-interface-audit.md`。
 - 2027-01-01 Word 编辑保存回流修复：保存容器传入的 `IStorage`（`SetStorage`/`SaveStorageNow`），编辑结果先写入复合流再调用 `IOleClientSite::SaveObject`，使 Word 正常执行 `IPersistStorage::Save` 与缓存刷新；补齐 `OnShowWindow(TRUE/FALSE)`（先 SaveObject 后 hide）、`NotifyChanged` 的 `RPC_E_CALL_REJECTED` 重试、`SetHostNames` 与 `IPersistStorage` 日志。删除图形 + 保存后 `.docx` 内 EMF 更新为 128 B、OLE bin 4608 B 且无「无法撤消」弹窗。
 - 2027-01-01 Word 插入崩溃根因：Word `InlineShapes.AddOLEObject` 时服务器 `0xc0000374`（HEAP_CORRUPTION），`cdb`/dbgeng 栈为 `ntdll!RtlFreeHeap ← rpcrt4!NdrOleFree ← NdrMesSimpleTypeEncodeAll ← NdrStubCall3 ← combase!CStdStubBuffer_Invoke`（无 CLR 帧）。原因是 `GetCanonicalFormatEtc` 把入参非空 `ptd`（调用方拥有、仅调用期有效）原样回传并返回了错误的 `0x00040170`；修复为 `o.ptd = NULL` + `DATA_S_SAMEFORMATETC=0x00040130` 后 Word 插入成功。同轮严格审核（对照 MS Learn / SDK 头文件）修正：`PAINTSTRUCT.rgbReserved` 缺 `ByValArray(32)`（托管 48 vs 原生 72 字节，`BeginPaint` 越界写）、`DV_E_DVASPECT=0x8004006B`（旧值 0x80040066 是 `DV_E_STGMEDIUM`）、`DataAdviseHolder` 清零存储的 `ptd` 并在 `SendOne` `finally` 中 `ReleaseStgMedium`、`IEnumFORMATETC/Next` 与 `IViewObject2/GetAdvise` 允许 NULL 输出指针、`Close` 把 0/1/2 当枚举而非位掩码、枚举项 `lindex=-1`、`GetExtent`/`GetMiscStatus` 校验 aspect、`SetAdvise` 校验并保留 `ADVF_ONLYONCE`、类工厂静态强引用。新增 `BoundaryTests`（纯逻辑边界）与 `ComBoundaryTests`（进程内 COM 边界），`ComContract` 扩展跨进程边界断言；`build.ps1` 默认 `/debug:full /optimize-` 生成 PDB（`-Release` 关闭）。
 - 2027-01-01 安装与激活路径：HKCU 每用户注册存在时优先于 HKLM（实测 HKCU 指向 `%LOCALAPPDATA%`、HKLM 指向 `Program Files` 时激活启动 `%LOCALAPPDATA%`），HKCU 缺失时回退到 HKLM；rpcss 会缓存 CLSID→`LocalServer32` 路径，改写注册表后可能仍启动旧 exe，删除 HKCU CLSID 键或重启后重新解析。`install.ps1` 每用户安装检测到 HKLM 注册会警告；更新代码后建议三处副本（`out`、`%LOCALAPPDATA%`、`Program Files`）保持同一构建哈希。

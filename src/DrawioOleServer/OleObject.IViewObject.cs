@@ -13,7 +13,12 @@ namespace DrawioOleServer
                 " bounds=" + (lprcBounds != IntPtr.Zero));
             EnsurePreview();
             if (dwDrawAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
-            if (lprcBounds == IntPtr.Zero || hdcDraw == IntPtr.Zero) return Native.S_OK;
+            if (lindex != -1) return Native.DV_E_LINDEX;
+            // IViewObject::Draw (oleidl.h): NULL lprcBounds is legal only for windowless
+            // in-place active objects. This server is a windowed object, so NULL bounds or
+            // NULL hdcDraw must fail with E_INVALIDARG.
+            if (pvAspect != IntPtr.Zero || hdcDraw == IntPtr.Zero || lprcBounds == IntPtr.Zero)
+                return Native.E_INVALIDARG;
             byte[] emf;
             lock (m_sync) emf = m_emf;
             if (emf == null) return Native.S_OK;
@@ -32,13 +37,16 @@ namespace DrawioOleServer
         }
         public int GetColorSet(uint a, int b, IntPtr c, IntPtr d, IntPtr e, out IntPtr p) { p = IntPtr.Zero; return Native.E_NOTIMPL; }
         public int Freeze(uint a, int b, IntPtr c, out uint p) { p = 0; return Native.E_NOTIMPL; }
-        public int Unfreeze(uint a) { return Native.S_OK; }
+        // Freeze is not implemented, so no drawing is ever frozen; oleidl.h specifies
+        // OLE_E_NOCONNECTION when Unfreeze is called on an unfrozen object.
+        public int Unfreeze(uint a) { return Native.OLE_E_NOCONNECTION; }
         public int SetAdvise(uint aspects, uint advf, IntPtr pAdvSink)
         {
             // DVASPECT is a bitmask; only content rendering is supported. A NULL pAdvSink
             // deletes the existing connection (callers may pass aspects == 0 for that).
             if (pAdvSink != IntPtr.Zero && (aspects & Native.DVASPECT_CONTENT) == 0) return Native.DV_E_ASPECT;
-            if ((advf & Native.ADVF_NODATA) != 0) return Native.E_INVALIDARG;
+            // ADVF_NODATA and ADVF_DATAONSTOP are invalid for view advisory connections.
+            if ((advf & (Native.ADVF_NODATA | Native.ADVF_DATAONSTOP)) != 0) return Native.E_INVALIDARG;
             IAdviseSink sink = pAdvSink != IntPtr.Zero
                 ? (IAdviseSink)Marshal.GetObjectForIUnknown(pAdvSink) : null;
             IAdviseSink old;

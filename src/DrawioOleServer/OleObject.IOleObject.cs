@@ -40,9 +40,12 @@ namespace DrawioOleServer
             return (dwAssign & 1) != 0 ? Native.S_OK : Native.MK_E_UNAVAILABLE;
         }
         public int InitFromData(IntPtr pDataObject, int fCreation, uint dwReserved) { return Native.E_NOTIMPL; }
-        public int GetClipboardData(uint dwReserved, out IntPtr ppDataObject)
+        // oleidl.h: GetClipboardData returns IDataObject**, not IUnknown**. Returning the
+        // IUnknown vtable would make an out-of-proc caller invoke IOleObject methods through
+        // IDataObject's vtable slots.
+        public int GetClipboardData(uint dwReserved, out IDataObject ppDataObject)
         {
-            ppDataObject = Marshal.GetIUnknownForObject(this);
+            ppDataObject = (IDataObject)this;
             return Native.S_OK;
         }
 
@@ -89,15 +92,28 @@ namespace DrawioOleServer
         public int GetUserClassID(out Guid pClsid) { pClsid = Program.CLSID; return Native.S_OK; }
         public int GetUserType(uint dwFormOfType, out IntPtr pszUserType)
         {
-            pszUserType = Marshal.StringToCoTaskMemUni("Draw.io Diagram");
+            // USERCLASSTYPE enum (oleidl.h); the returned string must be CoTaskMem-allocated
+            // because the caller frees it with IMalloc::Free.
+            string name;
+            switch (dwFormOfType)
+            {
+                case Native.USERCLASSTYPE_FULL: name = "Draw.io Diagram"; break;
+                case Native.USERCLASSTYPE_SHORT: name = "Draw.io"; break;
+                case Native.USERCLASSTYPE_APPNAME: name = "DrawioOleServer"; break;
+                default:
+                    pszUserType = IntPtr.Zero;
+                    return Native.E_INVALIDARG;
+            }
+            pszUserType = Marshal.StringToCoTaskMemUni(name);
             return Native.S_OK;
         }
         public int SetExtent(uint dwDrawAspect, ref Native.SIZE psizel)
         {
             Program.LogWrite("IOleObject.SetExtent aspect=" + dwDrawAspect + " " + psizel.cx + "x" + psizel.cy);
+            if (dwDrawAspect != Native.DVASPECT_CONTENT) return Native.E_INVALIDARG;
             lock (m_sync)
             {
-                if (dwDrawAspect == Native.DVASPECT_CONTENT && psizel.cx > 0 && psizel.cy > 0)
+                if (psizel.cx > 0 && psizel.cy > 0)
                 {
                     m_extent = psizel;
                     m_extentFromContainer = true;

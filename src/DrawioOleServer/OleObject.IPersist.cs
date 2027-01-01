@@ -24,7 +24,7 @@ namespace DrawioOleServer
             SetStorage(pStg);
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStg, ref clsid);
-            lock (m_sync) { OleStorage.SaveTo(pStg, m_data); m_dirty = false; }
+            lock (m_sync) { OleStorage.SaveTo(pStg, m_data); m_dirty = false; m_storageMode = StorageMode.Normal; }
             return Native.S_OK;
         }
         public int Load(IStorage pStg)
@@ -55,6 +55,7 @@ namespace DrawioOleServer
                 }
                 else RebuildPreview(svg, null);
                 m_dirty = false;
+                m_storageMode = StorageMode.Normal;
             }
             return Native.S_OK;
         }
@@ -65,19 +66,23 @@ namespace DrawioOleServer
             EnsurePreview();
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStgSave, ref clsid);
-            lock (m_sync) { OleStorage.SaveTo(pStgSave, m_data); m_dirty = false; }
+            // objidl.h: Save does not call IStorage::Commit or write the CLSID, and puts the
+            // object into NoScribble mode until SaveCompleted.
+            lock (m_sync) { OleStorage.SaveTo(pStgSave, m_data); m_dirty = false; m_storageMode = StorageMode.NoScribble; }
             return Native.S_OK;
         }
         public int SaveCompleted(IStorage pStgNew)
         {
             Program.LogWrite("IPersistStorage.SaveCompleted stg=" + (pStgNew != null));
             if (pStgNew != null) SetStorage(pStgNew);
+            lock (m_sync) m_storageMode = m_stg != null ? StorageMode.Normal : StorageMode.HandsOff;
             return Native.S_OK;
         }
         public int HandsOffStorage()
         {
             Program.LogWrite("IPersistStorage.HandsOffStorage");
             ReleaseStorage();
+            lock (m_sync) m_storageMode = StorageMode.HandsOff;
             return Native.S_OK;
         }
 
@@ -103,25 +108,41 @@ namespace DrawioOleServer
         {
             try
             {
+                string target = pszFileName;
+                if (string.IsNullOrEmpty(target))
+                {
+                    // objidl.h: Save(NULL, TRUE) saves to the current file bound by Load or
+                    // SaveCompleted; NULL with fRemember=FALSE has no valid target.
+                    if (fRemember == 0) return Native.E_INVALIDARG;
+                    lock (m_sync) target = m_curFile;
+                    if (string.IsNullOrEmpty(target)) return Native.E_INVALIDARG;
+                }
                 string xml;
                 lock (m_sync) xml = m_data.Xml ?? OleStorage.DefaultDiagramXml;
-                File.WriteAllText(pszFileName, xml, Encoding.UTF8);
+                File.WriteAllText(target, xml, Encoding.UTF8);
                 lock (m_sync)
                 {
-                    if (fRemember != 0) m_curFile = pszFileName;
+                    if (fRemember != 0) m_curFile = target;
                     m_dirty = false;
                 }
                 return Native.S_OK;
             }
             catch (Exception ex) { Program.LogWrite("IPersistFile.Save failed: " + ex.Message); return Native.E_FAIL; }
         }
-        public int SaveCompleted(string pszFileName) { return Native.S_OK; }
+        public int SaveCompleted(string pszFileName)
+        {
+            // objidl.h: the current file is also updated by SaveCompleted after a Save As.
+            lock (m_sync) if (!string.IsNullOrEmpty(pszFileName)) m_curFile = pszFileName;
+            return Native.S_OK;
+        }
         public int GetCurFile(out IntPtr ppszFileName)
         {
+            // objidl.h: S_FALSE with the default Save As prompt when no file is bound;
+            // E_FAIL with NULL only on error. The string is CoTaskMem-allocated.
             lock (m_sync)
             {
-                ppszFileName = m_curFile == null ? IntPtr.Zero : Marshal.StringToCoTaskMemUni(m_curFile);
-                return m_curFile == null ? Native.E_FAIL : Native.S_OK;
+                ppszFileName = Marshal.StringToCoTaskMemUni(m_curFile ?? "*.drawio");
+                return m_curFile == null ? Native.S_FALSE : Native.S_OK;
             }
         }
 
