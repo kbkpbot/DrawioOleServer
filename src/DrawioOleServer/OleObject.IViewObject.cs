@@ -9,6 +9,8 @@ namespace DrawioOleServer
         public int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, uint dwContinue)
         {
             Program.NoteActivity();
+            Program.LogWrite("IViewObject.Draw aspect=" + dwDrawAspect + " ptd=" + (ptd != IntPtr.Zero) +
+                " bounds=" + (lprcBounds != IntPtr.Zero));
             EnsurePreview();
             if (dwDrawAspect != Native.DVASPECT_CONTENT) return Native.DV_E_ASPECT;
             if (lprcBounds == IntPtr.Zero || hdcDraw == IntPtr.Zero) return Native.S_OK;
@@ -25,6 +27,7 @@ namespace DrawioOleServer
                 Native.PlayEnhMetaFile(hdcDraw, hemf, ref rc);
                 Native.DeleteEnhMetaFile(hemf);
             }
+            Program.LogWrite("IViewObject.Draw done");
             return Native.S_OK;
         }
         public int GetColorSet(uint a, int b, IntPtr c, IntPtr d, IntPtr e, out IntPtr p) { p = IntPtr.Zero; return Native.E_NOTIMPL; }
@@ -85,6 +88,7 @@ namespace DrawioOleServer
         {
             if (dwDrawAspect != Native.DVASPECT_CONTENT) { psizel = new Native.SIZE(); return Native.DV_E_ASPECT; }
             lock (m_sync) psizel = m_extent;
+            Program.LogWrite("IViewObject.GetExtent " + psizel.cx + "x" + psizel.cy);
             return Native.S_OK;
         }
 

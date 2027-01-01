@@ -21,6 +21,7 @@ namespace DrawioOleServer
             Program.NoteActivity();
             Program.LogWrite("IPersistStorage.InitNew");
             EnsurePreview();
+            SetStorage(pStg);
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStg, ref clsid);
             lock (m_sync) { OleStorage.SaveTo(pStg, m_data); m_dirty = false; }
@@ -30,6 +31,7 @@ namespace DrawioOleServer
         {
             Program.NoteActivity();
             Program.LogWrite("IPersistStorage.Load");
+            SetStorage(pStg);
             DiagramData data = OleStorage.LoadFrom(pStg);
             string svg = IsValidEmf(data.PreviewEmf) ? null : PreviewRenderer.RenderSvg(data.Xml, 15000);
             lock (m_sync)
@@ -66,8 +68,18 @@ namespace DrawioOleServer
             lock (m_sync) { OleStorage.SaveTo(pStgSave, m_data); m_dirty = false; }
             return Native.S_OK;
         }
-        public int SaveCompleted(IStorage pStgNew) { return Native.S_OK; }
-        public int HandsOffStorage() { return Native.S_OK; }
+        public int SaveCompleted(IStorage pStgNew)
+        {
+            Program.LogWrite("IPersistStorage.SaveCompleted stg=" + (pStgNew != null));
+            if (pStgNew != null) SetStorage(pStgNew);
+            return Native.S_OK;
+        }
+        public int HandsOffStorage()
+        {
+            Program.LogWrite("IPersistStorage.HandsOffStorage");
+            ReleaseStorage();
+            return Native.S_OK;
+        }
 
         // --- IPersistFile ---
         public int Load(string pszFileName, uint dwMode)

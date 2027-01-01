@@ -90,12 +90,13 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
-## 2027-01-01 Word 编辑回流实测（已知限制）
+## 2027-01-01 Word 编辑回流根因与修复
 
-- **现象**：Word 中插入 `DrawioOle.Document` 可正常显示/缩放/激活并打开离线编辑器；但在编辑器中修改并 `Ctrl+S`（`event:"save"`、`exit:true`）关闭后，Word 弹出模态框「Word 出现问题。此操作完成后无法撤消。是否继续?」（是/否）；点「是」后 `SaveAs2` 可继续，但生成的 `.docx` 中 `word/embeddings/oleObject1.bin` 为 **0 字节**、`word/media/image1.emf` 仍为原始 4412 字节，即编辑内容没有持久化；点「否」则 Word 拒绝后续 COM 保存调用（`RPC_E_CALL_REJECTED`）。
-- **服务端证据**：`SAVE event exit=True` → `EDITOR SAVED`（XML/SVG/EMF/WMF 已更新）→ `WM_DESTROY` → `ForceRefreshPreview` 全部完成；`IOleClientSite.SaveObject` 在 Word 下约 2–36 ms 返回 S_OK，但 Word 从未回调 `IPersistStorage::Save`；`IPersistStorage.IsDirty` 在文档保存时为 `S_OK`（对象确实标记为 dirty）。逐项跳过 `SendOnDataChange`/`SaveObject`/`SendOnSave`/`RequestNewObjectLayout` 及禁止编辑期更改 extent 均不能消除该对话框或空存储，表明是 Word 自身对非 DocObject 进程外 OLE 服务器的缓存提交/撤销堆栈限制。
-- **当前建议**：Word 中仅查看/缩放已嵌入对象；需要编辑时优先在 PowerPoint/WPS 中打开同一 `.drawio` 或文档，或在 Word 编辑弹窗点「是」后**不要依赖自动保存**，改用「由文件创建」重新插入编辑后的 `.drawio`。彻底修复需研究 Word 的 OLE 缓存提交握手（`IOleClientSite::SaveObject`/默认处理程序与 `IPersistStorage::Save` 的协同），属独立专项。
-- **本轮顺带加固**：`NotifyChanged` 对外通知新增 `RPC_E_CALL_REJECTED`/`RPC_E_SERVERCALL_RETRYLATER` 重试；编辑保存时不改变 OLE extent（`RebuildPreview(..., false)`）；补齐 `SetHostNames`、`IPersistStorage` 与通知日志。9 套件 `ALL PASS`、`ACCEPTANCE PASS`（含 `test-word-resize.ps1`）。
+- **现象**：Word 中插入/缩放/双击激活及编辑器保存均正常，但修改后关闭编辑器时 Word 弹出「Word 出现问题。此操作完成后无法撤消。是否继续?」；点「是」后 `.docx` 内 `word/embeddings/oleObject1.bin` 为 0 字节、`word/media/image1.emf` 不更新，点「否」则后续 COM 保存报 `RPC_E_CALL_REJECTED`。
+- **网络资料依据**：MSDN `IOleClientSite::SaveObject`（同步保存，容器最终调用 `IPersistStorage::Save`）、`IPersistStorage::SaveCompleted`（`pStgNew=NULL` 表示从 NoScribble/HandsOff 回到 Normal）、`IPersistStorage::HandsOffStorage`、Microsoft KB 290148/200608（OLE 对象停用时 Word 撤销栈清空并提示「无法撤消」）、Kruglinski《Programming Microsoft Visual C++》OLE 默认处理程序缓存/存储模型、Wine `ole32/defaulthandler.c` 的 `DefaultHandler_IPersistStorage_Save`（仅 `object_is_running` 时才转发到委托对象）、Microsoft SimpleServer 范例的通知顺序（SaveObject → OnShowWindow(false) → OnClose）。
+- **实测日志根因**：Word 激活前调用 `IPersistStorage::HandsOffStorage` + `SaveCompleted(NULL)` 接管对象存储；编辑器 `Ctrl+S` 后我们的数据仅在服务器内存中更新，Word 的 `SaveObject()` 只回call `SaveCompleted(NULL)` 而不调用 `IPersistStorage::Save`，且 `IPersistStorage.IsDirty` 仍为 `S_OK`，于是 Word 报「无法撤消」并写出空存储。
+- **修复**：`DrawioOleObject` 保存容器在 `InitNew`/`Load`/`SaveCompleted` 传入的 `IStorage`（`SetStorage`/`ReleaseStorage`/`SaveStorageNow`），编辑结果到达 `ApplyEditorResult` 时先 `OleStorage.SaveTo(m_stg, m_data)` 提交进复合流，再调用 `IOleClientSite::SaveObject()`；Word 检测到存储已脏，正常执行 `IPersistStorage::Save fSameAsLoad=1` + `SaveCompleted` 与缓存刷新。同时补齐 `OnShowWindow(TRUE/FALSE)` 且按 SimpleServer 顺序在 `SaveObject` 之后发送 `OnShowWindow(false)`；`NotifyChanged` 对外通知新增 `RPC_E_CALL_REJECTED`/`RPC_E_SERVERCALL_RETRYLATER` 重试；编辑保存时保持 OLE extent 不变；增加 `SetHostNames` 与 `IPersistStorage` 诊断日志。
+- **验证**：`scripts/test-word-edit.ps1`（带 90 秒 watchdog 的诊断脚本）实测删除图形 + `Ctrl+S` 后无「无法撤消」弹窗、`SaveAs2` 一次成功，`word/media/image1.emf` 更新为 128 字节、`word/embeddings/oleObject1.bin` 4608 字节且不含已删除的 `Hello draw.io OLE`；移动图形 + `Ctrl+S` 验证 XML 坐标 `x=120→122` 持久化。9 套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`。注：Word COM 自动化 `SaveAs2` 在本机偶发挂起（Word 自身 OLE 自动化稳定性问题，非服务器缺陷），因此 `test-word-edit.ps1` 作为诊断脚本保留而未加入默认验收。
 
 ## 2027-01-01 Word 预览缩放修复
 

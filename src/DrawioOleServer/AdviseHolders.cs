@@ -158,11 +158,16 @@ namespace DrawioOleServer
                     deliver = true;
                 if (deliver)
                 {
-                    try { entry.Sink.OnDataChange(ref fmt, ref med); }
+                    Program.LogWrite("DataAdviseHolder.OnDataChange cf=" + fmt.cfFormat + " tymed=" + med.tymed);
                     // IAdviseSink::OnDataChange Remarks: "Since the caller owns the medium,
                     // the advise sink should not free it." The caller (we) must release it,
                     // on both success and failure paths; previously the success path leaked
                     // the HENHMETAFILE/HGLOBAL returned by GetData.
+                    try
+                    {
+                        entry.Sink.OnDataChange(ref fmt, ref med);
+                        Program.LogWrite("DataAdviseHolder.OnDataChange done cf=" + fmt.cfFormat);
+                    }
                     finally { Native.ReleaseStgMedium(ref med); }
                 }
             }

@@ -30,6 +30,7 @@ namespace DrawioOleServer
         Native.SIZE m_contentExtent = EditorCanvas.DefaultExtent;
         bool m_extentFromContainer;
         string m_containerApp;
+        IStorage m_stg;
         string m_lastPreviewXml;
         bool m_notifyPending;
         bool m_layoutPending;
@@ -157,6 +158,67 @@ namespace DrawioOleServer
             m_previewReady = true;
         }
 
+        // MSDN IOleClientSite::OnShowWindow: notify container when the embedded object's
+        // window becomes visible/invisible (running vs loaded state). Word uses this to
+        // manage its OLE cache and undo stack; omitting it leaves Word in a stale state.
+        internal void SetStorage(IStorage stg)
+        {
+            IStorage old;
+            lock (m_sync) { old = m_stg; m_stg = stg; }
+            if (old != null && !object.ReferenceEquals(old, stg))
+            {
+                try { Marshal.ReleaseComObject(old); } catch { }
+            }
+        }
+
+        internal void ReleaseStorage() { SetStorage(null); }
+
+        // Word's SaveObject can complete without calling IPersistStorage::Save when the
+        // object was switched to HandsOff mode during activation. Writing directly into
+        // the container-provided IStorage keeps the embedded CFB in sync with edits.
+        internal void SaveStorageNow()
+        {
+            IStorage stg;
+            DiagramData data;
+            lock (m_sync) { stg = m_stg; data = m_data; }
+            if (stg == null) { Program.LogWrite("SaveStorageNow: no storage"); return; }
+            try
+            {
+                OleStorage.SaveTo(stg, data);
+                Program.LogWrite("SaveStorageNow: wrote " + (data.Xml == null ? 0 : data.Xml.Length) + " chars");
+            }
+            catch (Exception ex) { Program.LogWrite("SaveStorageNow failed: " + ex.Message); }
+        }
+
+        // Ask the container to persist the object while it is still running/active.
+        // Calling this after WM_DESTROY can be a no-op in Word's OLE default handler.
+        internal void SaveToContainerNow()
+        {
+            SaveStorageNow();
+            IOleClientSite site;
+            lock (m_sync) site = m_site;
+            if (site == null) return;
+            try
+            {
+                int hr = site.SaveObject();
+                Program.LogWrite("SaveToContainerNow hr=0x" + hr.ToString("X8"));
+            }
+            catch (Exception ex) { Program.LogWrite("SaveToContainerNow failed: " + ex.Message); }
+        }
+
+        internal void NotifyShowWindow(bool show)
+        {
+            IOleClientSite site;
+            lock (m_sync) site = m_site;
+            if (site == null) return;
+            try
+            {
+                int hr = site.OnShowWindow(show ? 1 : 0);
+                Program.LogWrite("OnShowWindow(" + show + ") hr=0x" + hr.ToString("X8"));
+            }
+            catch (Exception ex) { Program.LogWrite("OnShowWindow(" + show + ") failed: " + ex.Message); }
+        }
+
         static bool IsValidEmf(byte[] data)
         {
             return data != null && data.Length > 108 && data[0] == 0x01 && data[1] == 0x00 && data[2] == 0x00 && data[3] == 0x00;
@@ -176,7 +238,10 @@ namespace DrawioOleServer
                 m_lastPreviewXml = m_data.Xml;
                 m_notifyPending = !notify;
             }
+            Program.LogWrite("ApplyEditorResult notify=" + notify + " xml=" +
+                (m_data.Xml == null ? 0 : m_data.Xml.Length));
             if (notify) NotifyChanged();
+            else SaveToContainerNow(); // Save & Exit: persist while object is still running
         }
 
         void NotifyChanged()
@@ -218,6 +283,10 @@ namespace DrawioOleServer
             NotifyWithRetry(() => m_oleAdviseHolder.SendOnSave(), "SendOnSave");
             if (layoutPending && site != null)
                 NotifyWithRetry(() => site.RequestNewObjectLayout(), "RequestNewObjectLayout");
+            // MSDN / Microsoft SimpleServer order: SaveObject first, then OnShowWindow(false),
+            // then OnClose. Signaling hide before SaveObject makes Word stop its OLE handler
+            // early and skip IPersistStorage::Save (producing an empty oleObject1.bin).
+            NotifyShowWindow(false);
         }
 
         // Word's OLE message filter rejects cross-apartment callbacks while it is busy

@@ -16,6 +16,7 @@ namespace DrawioOleServer
         }
         public int Close(uint dwSaveOption)
         {
+            Program.LogWrite("IOleObject.Close dwSaveOption=" + dwSaveOption);
             EditorWindow.CloseIfOwner(this);
             bool dirty;
             IOleClientSite site;
@@ -65,7 +66,9 @@ namespace DrawioOleServer
                         catch { ownerHwnd = IntPtr.Zero; }
                     }
                 }
-                try { return EditorWindow.Open(this, ownerHwnd) ? Native.S_OK : Native.E_FAIL; }
+                bool opened = EditorWindow.Open(this, ownerHwnd);
+                if (opened) NotifyShowWindow(true);
+                try { return opened ? Native.S_OK : Native.E_FAIL; }
                 catch (Exception ex) { Program.LogWrite("DoVerb open failed: " + ex); return Native.E_FAIL; }
             }
             if (iVerb == Native.OLEIVERB_SHOW) return Native.S_OK;
@@ -75,7 +78,13 @@ namespace DrawioOleServer
 
         public int EnumVerbs(out IEnumOLEVERB ppEnumOleVerb) { ppEnumOleVerb = new EnumOleVerbImpl(); return Native.S_OK; }
         public int Update() { return Native.S_OK; }
-        public int IsUpToDate() { lock (m_sync) return m_dirty ? Native.S_FALSE : Native.S_OK; }
+        public int IsUpToDate()
+        {
+            int hr;
+            lock (m_sync) hr = m_dirty ? Native.S_FALSE : Native.S_OK;
+            Program.LogWrite("IOleObject.IsUpToDate=" + hr);
+            return hr;
+        }
 
         public int GetUserClassID(out Guid pClsid) { pClsid = Program.CLSID; return Native.S_OK; }
         public int GetUserType(uint dwFormOfType, out IntPtr pszUserType)
@@ -85,6 +94,7 @@ namespace DrawioOleServer
         }
         public int SetExtent(uint dwDrawAspect, ref Native.SIZE psizel)
         {
+            Program.LogWrite("IOleObject.SetExtent aspect=" + dwDrawAspect + " " + psizel.cx + "x" + psizel.cy);
             lock (m_sync)
             {
                 if (dwDrawAspect == Native.DVASPECT_CONTENT && psizel.cx > 0 && psizel.cy > 0)
@@ -100,6 +110,7 @@ namespace DrawioOleServer
             // oleidl.h: IOleObject::GetExtent returns E_INVALIDARG for an invalid aspect.
             if (dwDrawAspect != Native.DVASPECT_CONTENT) { psizel = new Native.SIZE(); return Native.E_INVALIDARG; }
             lock (m_sync) psizel = m_extent;
+            Program.LogWrite("IOleObject.GetExtent " + psizel.cx + "x" + psizel.cy);
             return Native.S_OK;
         }
         public int Advise(IAdviseSink pAdvSink, out uint pdwConnection)
