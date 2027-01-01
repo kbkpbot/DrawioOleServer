@@ -1,4 +1,12 @@
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public class ContentFitDpi {
@@ -32,7 +40,7 @@ Write-Host "System DPI=$dpi (100% scaling = 96)"
 $file = Get-ChildItem (Join-Path $root '*.drawio') | Where-Object { $_.Length -gt 25000 } | Select-Object -First 1
 if (-not $file) { throw 'Train diagram not found' }
 $target = Join-Path $root 'out\content-fit.pptx'
-Remove-Item $target -ErrorAction SilentlyContinue
+Invoke-SafeRemove @($target)
 
 $ppt = New-PowerPointApplication
 try {

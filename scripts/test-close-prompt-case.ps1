@@ -1,5 +1,13 @@
 param([ValidateSet('Yes','No','Cancel')][string]$Case)
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.IO.Compression.FileSystem
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -116,7 +124,7 @@ if ($Case -eq 'Yes') {
 # Case 1: modified + X + Yes -> edits saved and propagated.
 $before = Join-Path $root 'out\prompt-yes-before.pptx'
 $after = Join-Path $root 'out\prompt-yes-after.pptx'
-Remove-Item $before, $after -ErrorAction SilentlyContinue
+Invoke-SafeRemove @($before, $after)
 $ppt = New-PowerPointApplication
 try {
   $pres = $ppt.Presentations.Add(-1)
@@ -142,7 +150,7 @@ if ($Case -eq 'No') {
 # Case 2: modified + X + No -> edits discarded.
 $before = Join-Path $root 'out\prompt-no-before.pptx'
 $after = Join-Path $root 'out\prompt-no-after.pptx'
-Remove-Item $before, $after -ErrorAction SilentlyContinue
+Invoke-SafeRemove @($before, $after)
 $ppt = New-PowerPointApplication
 try {
   $pres = $ppt.Presentations.Add(-1)

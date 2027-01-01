@@ -77,6 +77,7 @@
 - **测试扩充**：新增 `tests/BoundaryTests.cs`（Storage 序列化/损坏输入、IStorage 往返、FileDiagramReader、画布 extent、语言映射、离线白名单、枚举器边界）与 `tests/ComBoundaryTests.cs`（QueryGetData/GetCanonicalFormatEtc、DAdvise/ADVF_*、IOleObject、Close 保存语义、IPersist、IViewObject2）；`tests/ComContract.cs` 补跨进程边界断言，`tests/RunTests.cs` 注册 `boundary`、`comedge` 套件；`all` 共 9 套件。
 - **Word 插入崩溃根因**：`IDataObject::GetCanonicalFormatEtc` 返回 `DATA_S_SAMEFORMATETC` 时未把 `ptd` 置 NULL 且返回码误为 `0x00040170`，RPC 编组器随后释放悬空 `DVTARGETDEVICE*`，服务器 `0xc0000374`。修复后 Word 插入/激活通过。
 - **严格审核修复**：`PAINTSTRUCT.rgbReserved` 32 字节布局、`DV_E_DVASPECT` 常量值、`DataAdviseHolder` 的 `ptd` 清零与 `ReleaseStgMedium`、`Next`/`GetAdvise` 可空输出指针、`Close` 枚举语义、枚举项 `lindex`、aspect 校验、`ADVF_ONLYONCE`、类工厂强引用。
-- **安装**：`-Machine` 机器级注册（HKLM）优先于 HKCU；`install.ps1` 每用户安装检测到 HKLM 会警告；`register.ps1` 关联备份在已归本项目所有时不再保留旧备份。
+- **安装**：HKCU 每用户注册优先于 HKLM（HKCU 缺失时回退 HKLM），rpcss 缓存 CLSID 路径、改写后需删键或重启才重新解析；`install.ps1` 每用户安装检测到 HKLM 会警告；`register.ps1` 关联备份在已归本项目所有时不再保留旧备份。
 - **WebView2 GPU 沙箱**：`EditorWindow.SharedEnvironment` 默认加 `--disable-gpu-sandbox` 解决 GPU 进程 `0xC0000022` 导致的编辑器空白/预览超时；`DRAWIO_OLE_BROWSER_ARGS` 可覆盖。
-- **验证**：`Invoke-TestSuite @('all')` → 9 套件 `ALL PASS`（约 40 秒）。Office/WPS 全量验收未在本轮重跑。
+- **验证**：`Invoke-TestSuite @('all')` → 9 套件 `ALL PASS`（约 40 秒）；Word `InlineShapes.AddOLEObject('DrawioOle.Document')` 冒烟通过（`PreviewRenderer ready`、SVG→EMF→WMF 530 bytes）；管理员 `install.ps1 -Machine` 后 COM 激活启动安装副本，编辑器空白问题解决。
+- **全量验收（2027-01-01）**：`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m42s，含 PowerPoint/WPS 插入、激活、关闭重开、点 X 是/否/取消、编辑传播、离线流量实证与无服务器查看）。验收脚本加固：统一 `Invoke-SafeRemove`（存在性守卫，避免重复运行时 safe-delete 对不存在路径 fail-closed）、`verify-offline-traffic.ps1` 子进程内嵌同款 helper 且 `Get-OurPids` 覆盖安装目录服务器进程、`acceptance.ps1` 把瞬时 GUI 错误加入重试名单。

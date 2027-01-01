@@ -1,4 +1,12 @@
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.IO.Compression.FileSystem
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -29,7 +37,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $root 'scripts\_test-run.ps1')
 $before = Join-Path $root 'out\edit-before.pptx'
 $after = Join-Path $root 'out\edit-after.pptx'
-Remove-Item $before, $after -ErrorAction SilentlyContinue
+Invoke-SafeRemove @($before, $after)
 
 function Get-ZipEntryBytes([string]$path, [string]$pattern) {
   $z = [IO.Compression.ZipFile]::OpenRead($path)

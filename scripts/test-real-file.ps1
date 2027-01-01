@@ -1,11 +1,19 @@
 param([string]$File)
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $root 'scripts\_sample.ps1')
 if (-not $File) { $File = Get-SampleDiagram $root }
 $out = Join-Path $root 'out'
 $target = Join-Path $out 'realfile.pptx'
-Remove-Item $target -ErrorAction SilentlyContinue
+Invoke-SafeRemove @($target)
 Write-Host "Testing file: $File"
 . (Join-Path $PSScriptRoot '_test-run.ps1')
 $ppt = New-PowerPointApplication

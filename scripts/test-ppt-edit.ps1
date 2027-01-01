@@ -1,8 +1,16 @@
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $out = Join-Path $root 'out'
 $target = Join-Path $out 'edited.pptx'
-Remove-Item $target -ErrorAction SilentlyContinue
+Invoke-SafeRemove @($target)
 $log = Join-Path (Join-Path $env:LOCALAPPDATA 'DrawioOleServer') 'drawio-ole-server.log'
 $logStart = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
 

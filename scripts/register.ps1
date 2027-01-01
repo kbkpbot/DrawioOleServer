@@ -1,5 +1,13 @@
 param([switch]$Unregister, [switch]$Machine, [string]$ExePath)
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $base = if ($Machine) { 'HKLM:\SOFTWARE\Classes' } else { 'HKCU:\Software\Classes' }
 $hive = if ($Machine) { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
@@ -83,9 +91,9 @@ function Restore-DrawioAssoc {
 }
 
 if ($Unregister) {
-  Remove-Item "$base\CLSID\$clsid" -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item "$base\DrawioOle.Document" -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item "$base\CLSID\$handler" -Recurse -Force -ErrorAction SilentlyContinue
+  Invoke-SafeRemove @("$base\CLSID\$clsid") -Recurse
+  Invoke-SafeRemove @("$base\DrawioOle.Document") -Recurse
+  Invoke-SafeRemove @("$base\CLSID\$handler") -Recurse
   Restore-DrawioAssoc
 } else {
   Backup-DrawioAssoc

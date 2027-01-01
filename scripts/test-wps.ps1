@@ -1,4 +1,12 @@
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $root 'scripts\_sample.ps1')
 if (-not (Test-Path 'HKCU:\Software\Classes\KWPP.Application')) {
@@ -8,7 +16,7 @@ if (-not (Test-Path 'HKCU:\Software\Classes\KWPP.Application')) {
 $sample = Get-Item (Get-SampleDiagram $root)
 if (-not $sample) { Write-Host 'SKIP WPS test (no .drawio sample)'; exit 0 }
 $out = Join-Path $root 'out\wps-test.pptx'
-Remove-Item $out -ErrorAction SilentlyContinue
+Invoke-SafeRemove @($out)
 $wpp = New-Object -ComObject KWPP.Application
 try {
   $pres = $wpp.Presentations.Add()

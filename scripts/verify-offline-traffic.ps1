@@ -1,4 +1,12 @@
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $child = Join-Path $env:TEMP 'drawio-ole-offline-child.ps1'
 $childOut = Join-Path $env:TEMP 'drawio-ole-offline-child.out.log'
@@ -6,16 +14,24 @@ $childErr = Join-Path $env:TEMP 'drawio-ole-offline-child.err.log'
 $netlog = Join-Path $env:TEMP 'drawio-ole-netlog.json'
 $log = Join-Path (Join-Path $env:LOCALAPPDATA 'DrawioOleServer') 'drawio-ole-server.log'
 $logStart = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
-Remove-Item $netlog, $childOut, $childErr -ErrorAction SilentlyContinue
+Invoke-SafeRemove @($netlog, $childOut, $childErr)
 
 # Drives a full insert + activation + save-refresh cycle in a child process while
 # the parent samples TCP connections owned by our WebView2 profile processes.
 @'
 param([string]$Root)
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 $out = Join-Path $Root 'out'
 $target = Join-Path $out 'offline-traffic.pptx'
-Remove-Item $target -ErrorAction SilentlyContinue
+Invoke-SafeRemove @($target)
 $sample = Get-ChildItem (Join-Path $Root '*.drawio') -ErrorAction SilentlyContinue |
   Where-Object { $_.BaseName -notmatch '\.' } | Select-Object -First 1
 if (-not $sample) { $sample = Get-ChildItem (Join-Path $Root '*.drawio') | Select-Object -First 1 }
@@ -47,7 +63,7 @@ function Get-OurPids {
   Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' OR Name='DrawioOleServer.exe'" |
     ForEach-Object {
       $cl = [string]$_.CommandLine
-      if ($cl -like '*drawio-ole-server-wv2-*' -or ($_.Name -eq 'DrawioOleServer.exe' -and $cl -like "$root\out\*")) {
+      if ($cl -like '*drawio-ole-server-wv2-*' -or $_.Name -eq 'DrawioOleServer.exe') {
         $pids += [int]$_.ProcessId
       }
     }
@@ -104,7 +120,7 @@ try {
   }
 } finally {
   if (-not $childProc.HasExited) { Stop-Process -Id $childProc.Id -Force -ErrorAction SilentlyContinue }
-  Remove-Item $child, $childOut, $childErr -ErrorAction SilentlyContinue
+  Invoke-SafeRemove @($child, $childOut, $childErr)
 }
 
 $blocked = @()

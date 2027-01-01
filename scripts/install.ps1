@@ -1,11 +1,19 @@
 param([switch]$Uninstall, [switch]$Machine, [string]$Dest)
 $ErrorActionPreference = 'Stop'
+function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
+  foreach ($path in $paths) {
+    if (Test-Path $path) {
+      if ($Recurse) { Remove-Item $path -Recurse -Force -ErrorAction SilentlyContinue }
+      else { Remove-Item $path -Force -ErrorAction SilentlyContinue }
+    }
+  }
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $defaultDest = if ($Machine) { Join-Path $env:ProgramFiles 'DrawioOleServer' } else { Join-Path $env:LOCALAPPDATA 'DrawioOleServer' }
 $dest = if ($Dest) { [IO.Path]::GetFullPath($Dest).TrimEnd('\') } else { $defaultDest }
 if ($Uninstall) {
   & (Join-Path $root 'scripts\register.ps1') -Unregister -Machine:$Machine
-  Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
+  Invoke-SafeRemove @($dest) -Recurse
   Write-Host 'UNINSTALLED'
   exit 0
 }
@@ -21,8 +29,8 @@ Copy-Item (Join-Path $root 'LICENSE') $dest -Force
 Copy-Item (Join-Path $root 'LICENSE-MS-PL.txt') $dest -Force
 Copy-Item (Join-Path $root 'LICENSE-MIT.txt') $dest -Force
 if (-not $Machine) {
-  # A per-machine (HKLM) registration for the same CLSID is honored by COM activation
-  # ahead of the per-user one on machines where it exists; warn so it can be updated.
+  # If the per-user CLSID key is absent or COM's cached path resolves to the machine-wide
+  # (HKLM) registration, activation can launch that older copy; warn so it can be updated.
   $mk = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Classes\CLSID\{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}\LocalServer32')
   if ($null -ne $mk) {
     $mval = [string]$mk.GetValue('')
