@@ -100,6 +100,7 @@
 - 官方最新稳定版 `jgraph/drawio` / `jgraph/drawio-desktop` v33.0.9（2026-12-23/24）；下载 `draw.io-33.0.9-windows.zip`（183701726 B，SHA256 `699fe8b0755f94979fc12f160faba1421e663ee4f7c67bcff08366a2b3c1d60b`），解包 `resources/app.asar` 内 `drawio/src/main/webapp`（2915 文件、74.26 MB）。
 - 33.x 适配：`app.asar` 头部按 4 字节对齐（数据起点 `16 + ceil(header_end/4)*4`）；`PreConfig.js` 删除 `PLANT_URL`（补 `null` 保持离线检查）；CSP 从 `index.html` 的 `mxmeta()` 移至 `bootstrap.js` 的 Electron 分支，因此向 `index.html` 注入严格离线 CSP meta。`scripts/setup-dependencies.ps1` 与 `scripts/verify-offline.ps1` 已兼容 24.x/33.x，并支持 `DRAWIO_OLE_ASAR` 指定任意官方 `app.asar`。
 - 验证：9 套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`、Chromium net-log `OFFLINE TRAFFIC OK`（26 条 URL 记录，0 外部内容请求）、Word 编辑保存 `SaveStorageNow` → `IPersistStorage.Save` → `SaveToContainerNow hr=0`。矢量 EMF 预览随 draw.io 33.0.9 SVG 输出变化（4412→3772 B，属正常渲染差异）。
+- 本机 draw.io Desktop 亦通过官方 NSIS 安装程序（`draw.io-33.0.9-windows-installer.exe`，SHA256 `6f5ade6338226f7d53cf57875b2324db7d603475f069b7529afb08f97267a3fb`）静默覆盖升级至 33.0.9；卸载注册表显示 `draw.io 33.0.9`。不设 `DRAWIO_OLE_ASAR` 的默认 `setup-dependencies.ps1` → `build.ps1` → 9 套件 → `acceptance.ps1` 流程复测全部通过。
 
 ## 2027-01-01 v1.2.0 发布
 
