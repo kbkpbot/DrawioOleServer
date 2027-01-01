@@ -54,6 +54,22 @@ if ($Target -in @('Tests', 'All')) {
     "/r:$root\vendor\Microsoft.Web.WebView2.Core.dll" "/r:$root\vendor\Svg.dll" @sources
   if ($LASTEXITCODE -ne 0) { throw 'Tests build failed' }
 }
+if ($Target -in @('Handler', 'All')) {
+  $vs = Find-VisualStudio
+  $msvc = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory |
+    Sort-Object Name -Descending | Select-Object -First 1
+  $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+  if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found: $vcvars" }
+  $src = Join-Path $root 'src\OleHandler\DrawioOleHandler.cpp'
+  $def = Join-Path $root 'src\OleHandler\DrawioOleHandler.def'
+  $dll = Join-Path $out 'DrawioOleHandler.dll'
+  $cmd = '"' + $vcvars + '" >nul && cl /nologo /LD /O2 /EHsc /DUNICODE /D_UNICODE /Fe:"' + $dll +
+    '" /Fo:"' + (Join-Path $out 'DrawioOleHandler.obj') + '" "' + $src + '" /link /DEF:"' + $def +
+    '" ole32.lib oleaut32.lib'
+  & cmd.exe /c $cmd
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $dll)) { throw 'Handler DLL build failed' }
+  Write-Host "HANDLER DLL: $dll ($([math]::Round((Get-Item $dll).Length / 1KB, 1)) KB)"
+}
 Copy-Item "$root\vendor\*.dll" $out -Force
 # Always sync webapp so PreConfig.js / CSP fixes in the source tree reach the runtime folder.
 if (Test-Path "$root\webapp") {
