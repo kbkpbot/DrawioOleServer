@@ -230,6 +230,19 @@
 - **回归测试**：新增 `scripts/test-wps-edit-preview.ps1`（纯 ASCII，60 秒 watchdog）并纳入 `scripts/acceptance.ps1`：WPS 演示插入了 `fixtures/sample.drawio`，激活编辑、移动图形并保存退出；断言服务端日志包含 `EDITOR SAVED`、`SaveStorageNow: wrote`、`OnShowWindow(False)`、`OnEditorClosed: SendOnClose`，且 `SendOnClose` 之后 WPS 调用了 `IOleObject.Unadvise`/`IDataObject.DUnadvise`；保存 pptx 后断言 `ppt/embeddings/oleObject*.bin`（>1000 B）、`ppt/media/image*.emf`（>100 B）与内嵌 XML 存在。
 - **验证**：全量 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（455 秒，含新增 `test-wps-edit-preview.ps1`、`test-word-reactivate.ps1`、PowerPoint/WPS/Excel 集成、离线流量、无服务器查看）；定向 `test-word-edit`、`test-word-reactivate`、`test-word-resize`、`test-reopen-editor*`、`test-close-editor-wps`、`test-editor-edit-propagation` 通过；`DrawioOleServer.Tests.exe all`（`DRAWIO_OLE_DIAG=1`）9 套件 `ALL PASS`。
 
+## 2027-01-02 字体映射与 fallback 审核修复
+
+- **审核方法**：临时探针加载 `out\DrawioOleServer.exe` / `Svg.dll`，调用 `SvgNetPreviewConverter.RegisterLocalizedFonts()` 后打印 `SvgFontManager.LocalizedFamilyNames` 全部分组与 `FontFamily.Families` 的 `Name/GetName(0x0409)/GetName(0x0804)`，并对 `Helvetica`、`Arial`、`Times New Roman`、`Georgia`、`Microsoft YaHei`、`SimSun`、`PingFang SC`、`Noto Sans SC` 等逐一调用 `SvgFontManager.FindFont` 与 `SvgElement.ValidateFontFamily`。
+- **发现的映射错误/fallback**：
+  1. `Helvetica` 未安装且无映射：`FindFont("Helvetica") = NULL`，`ValidateFontFamily` 回退 `Microsoft Sans Serif`。draw.io 默认 SVG（`fixtures/drawio-export.svg`）正是 `font-family="Helvetica"`，因此默认对象预览此前走 fallback；`PreviewTests` 的默认 fixture EMF 由 4412 B 变为 4840 B（改用 Arial）。
+  2. 含中文但字体为 `Helvetica`/`Arial`/`Arial,Helvetica` 时，SVG.NET 选中拉丁字体后 GDI 对中文回退到宋体（SimSun），粗体丢失、风格与 draw.io 浏览器不一致；`Microsoft YaHei` 等显式字体映射本身正确。
+  3. 修正过程中发现 SVG.NET `FindFont` 对每个别名组按顺序取第一个已安装字体，若给已安装字体名建立 fallback 组会造成劫持（曾出现 `Times New Roman → Georgia`）；已改为只对未安装字体名添加 fallback 组。
+- **修复**：
+  - `RegisterLocalizedFonts()`：收集已安装名称集合；仅对未安装的 `Helvetica`/`Helvetica Neue`/`Liberation Sans`/`Nimbus Sans`/`Lucida Grande` 映射到 `Arial`，`Liberation Serif` 映射 `Times New Roman`，`Liberation Mono` 映射 `Courier New`；不再给已安装名称建组。
+  - `PreprocessSvg()` 新增 `NormalizeCjkFontFamilies()`：对含 CJK 的 `<text>/<tspan>`，从字体列表中选取首个 CJK 族（含已映射的 macOS/Linux CJK 别名），列表无 CJK 族时使用默认 CJK fallback（当前本机 `Microsoft YaHei`），并同步改写 `font-family` 属性或 style 中的值；纯拉丁文本保留原字体链（Helvetica→Arial）。
+  - `PreviewTests` 新增：`Helvetica` 别名必须指向已安装字体；任何别名组首项不得是已安装族且必须指向已安装族；`Helvetica`/`Arial,Helvetica` 中文粗体在预处理后保持粗体权重。
+- **验证**：`PreviewTests` 通过（默认 fixture `vector EMF 4840 bytes`、`Helvetica/Arial CJK font mapping avoids fallback`）；9 套件 `ALL PASS`；定向 `test-word-edit.ps1`、`test-wps-edit-preview.ps1`、`test-editor-edit-propagation.ps1`、`test-real-file.ps1` 通过（显式 `Microsoft YaHei` 的样本 p15/realfile 预览保持 42592 B，train 预览保持 62500 B）。
+
 ## 2027-01-02 代码审核、接口参数核对与临时文件清理
 
 - **COM 接口参数核对**（对照 SDK `oleidl.h`/`objidl.h`/`ocidl.h`，详见 `docs/com-interface-audit.md` §3.1）：

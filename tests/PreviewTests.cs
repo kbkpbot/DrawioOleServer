@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using DrawioOleServer;
 
@@ -95,6 +97,46 @@ static class PreviewTests
             RunTests.Assert(upper > lower * 1.15, "Bold CJK label renders heavier (" + upper + " vs " + lower + ")");
         }
         Console.WriteLine("  OK localized CJK font aliases preserve bold weight");
+
+        // Regression: draw.io's default SVG font-family is Helvetica (or Arial,Helvetica).
+        // Helvetica is not installed on Windows and previously fell back to Microsoft Sans
+        // Serif, while CJK labels under Helvetica/Arial fell back to SimSun and lost bold.
+        string[] installedFamilies = FontFamily.Families.Select(f => f.Name).ToArray();
+        bool helveticaMapped = false;
+        foreach (var group in Svg.SvgFontManager.LocalizedFamilyNames)
+            if (group.Length > 1 && string.Equals(group[0], "Helvetica", StringComparison.OrdinalIgnoreCase))
+                foreach (var name in group.Skip(1))
+                    if (installedFamilies.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+                        helveticaMapped = true;
+        RunTests.Assert(helveticaMapped, "Helvetica alias targets an installed font");
+        var installedSet = new HashSet<string>(installedFamilies, StringComparer.OrdinalIgnoreCase);
+        foreach (var group in Svg.SvgFontManager.LocalizedFamilyNames)
+        {
+            if (group.Length < 2) continue;
+            RunTests.Assert(!installedSet.Contains(group[0]),
+                "Font alias primary must not shadow an installed family: " + group[0]);
+            RunTests.Assert(group.Skip(1).Any(n => installedSet.Contains(n)),
+                "Font alias must target an installed family: " + string.Join(",", group));
+        }
+        string helvBoldSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"260\" height=\"60\">" +
+            "<text x=\"10\" y=\"25\" fill=\"#333333\" font-family=\"Helvetica\" font-size=\"15px\" font-weight=\"bold\">\u7CFB\u7EDF\u8BBE\u7F6E</text>" +
+            "<text x=\"10\" y=\"50\" fill=\"#333333\" font-family=\"Arial,Helvetica\" font-size=\"15px\">\u7CFB\u7EDF\u8BBE\u7F6E</text></svg>";
+        int hbw, hbh;
+        var helvDoc = SvgNetPreviewConverter.PreprocessSvg(helvBoldSvg, out hbw, out hbh);
+        using (var hb = new Bitmap(hbw, hbh))
+        using (var hg = Graphics.FromImage(hb))
+        {
+            hg.Clear(Color.White);
+            helvDoc.Draw(hg, new SizeF(hbw, hbh));
+            int upper = 0, lower = 0;
+            for (int y = 5; y < 32; y++) for (int x = 8; x < 110; x++)
+                if (hb.GetPixel(x, y).R < 128) upper++;
+            for (int y = 32; y < 58; y++) for (int x = 8; x < 110; x++)
+                if (hb.GetPixel(x, y).R < 128) lower++;
+            RunTests.Assert(upper > lower * 1.15,
+                "Helvetica/Arial CJK text uses CJK family and preserves bold (" + upper + " vs " + lower + ")");
+        }
+        Console.WriteLine("  OK Helvetica/Arial CJK font mapping avoids fallback");
 
         // Regression: negative viewBox origin must be preserved, not clipped to (0,0)
         string offsetSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -20 100 50\">" +

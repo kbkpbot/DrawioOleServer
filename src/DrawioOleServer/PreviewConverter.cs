@@ -50,6 +50,23 @@ namespace DrawioOleServer
     {
         static bool s_fontsRegistered;
         static readonly object s_fontLock = new object();
+        static string s_cjkFallback;
+        static readonly HashSet<string> s_cjkFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        static readonly HashSet<string> s_cjkEnglishNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Microsoft YaHei", "Microsoft YaHei Light", "Microsoft YaHei UI", "Microsoft YaHei UI Light",
+            "Microsoft JhengHei", "Microsoft JhengHei Light", "Microsoft JhengHei UI", "Microsoft JhengHei UI Light",
+            "SimSun", "NSimSun", "SimHei", "KaiTi", "FangSong", "DengXian", "DengXian Light",
+            "MingLiU", "PMingLiU", "MingLiU-ExtB", "PMingLiU-ExtB", "MingLiU_HKSCS", "MingLiU_HKSCS-ExtB",
+            "Yu Gothic", "Yu Gothic UI", "Yu Mincho", "MS Gothic", "MS Mincho", "Meiryo", "Meiryo UI",
+            "Malgun Gothic", "Gulim", "STHeiti", "STSong", "STKaiti", "STFangsong", "STZhongsong",
+            "STXihei", "STXinwei", "STCaiyun", "STHupo", "STXingkai", "STLiti", "FZYaoTi", "FZShuTi",
+            "LiSu", "YouYuan", "Noto Sans SC", "Noto Sans TC", "Noto Serif SC", "Noto Serif TC",
+            "Noto Sans CJK SC", "Noto Sans CJK TC", "Source Han Sans SC", "Source Han Serif SC",
+            "PingFang SC", "PingFang TC", "Heiti SC", "Heiti TC", "Songti SC", "Kaiti SC",
+            "Hiragino Sans GB", "WenQuanYi Micro Hei"
+        };
 
         // Windows GDI+ exposes CJK font families under localized names (e.g. "微软雅黑") while
         // draw.io SVG uses Romanized names ("Microsoft YaHei"). SVG.NET 3.4.8 only ships Japanese
@@ -61,8 +78,12 @@ namespace DrawioOleServer
             {
                 if (s_fontsRegistered) return;
                 s_fontsRegistered = true;
+                s_cjkFamilies.Clear();
+                s_cjkFallback = null;
                 var aliases = SvgFontManager.LocalizedFamilyNames;
-                string yaHei = null, jhengHei = null, simSun = null, kaiTi = null;
+                var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string yaHei = null, jhengHei = null, simSun = null, kaiTi = null, simHei = null, dengXian = null;
+                string arial = null, segoe = null, timesNewRoman = null, courierNew = null;
                 foreach (FontFamily ff in FontFamily.Families)
                 {
                     try
@@ -70,28 +91,63 @@ namespace DrawioOleServer
                         string native = ff.Name;
                         string english = ff.GetName(0x0409); // en-US
                         string simplified = ff.GetName(0x0804); // zh-CN
+                        if (!string.IsNullOrEmpty(native)) installed.Add(native);
                         AddAlias(aliases, english, native);
                         AddAlias(aliases, simplified, native);
+                        if (!string.IsNullOrEmpty(english) && s_cjkEnglishNames.Contains(english))
+                        {
+                            s_cjkFamilies.Add(native);
+                            s_cjkFamilies.Add(english);
+                            if (!string.IsNullOrEmpty(simplified)) s_cjkFamilies.Add(simplified);
+                        }
                         if (english == "Microsoft YaHei") yaHei = native;
                         else if (english == "Microsoft JhengHei") jhengHei = native;
                         else if (english == "SimSun") simSun = native;
                         else if (english == "KaiTi") kaiTi = native;
+                        else if (english == "SimHei") simHei = native;
+                        else if (english == "DengXian") dengXian = native;
+                        else if (english == "Arial") arial = native;
+                        else if (english == "Segoe UI") segoe = native;
+                        else if (english == "Times New Roman") timesNewRoman = native;
+                        else if (english == "Courier New") courierNew = native;
                     }
                     catch { }
                 }
                 // Common macOS/Linux CJK names emitted by draw.io, mapped to available Windows fonts.
-                string sans = yaHei ?? jhengHei ?? simSun;
+                string sans = yaHei ?? jhengHei ?? simSun ?? simHei ?? dengXian;
+                if (!string.IsNullOrEmpty(yaHei)) s_cjkFallback = "Microsoft YaHei";
+                else if (!string.IsNullOrEmpty(jhengHei)) s_cjkFallback = "Microsoft JhengHei";
+                else if (!string.IsNullOrEmpty(simSun)) s_cjkFallback = "SimSun";
+                else if (!string.IsNullOrEmpty(simHei)) s_cjkFallback = "SimHei";
+                else if (!string.IsNullOrEmpty(dengXian)) s_cjkFallback = "DengXian";
                 if (!string.IsNullOrEmpty(sans))
                     foreach (string name in new[] { "PingFang SC", "Heiti SC", "STHeiti", "Hiragino Sans GB",
-                        "Source Han Sans SC", "Noto Sans CJK SC", "Noto Sans SC", "WenQuanYi Micro Hei" })
-                        AddAlias(aliases, name, sans);
+                        "Source Han Sans SC", "Source Han Serif SC", "Noto Sans CJK SC", "Noto Sans SC", "WenQuanYi Micro Hei" })
+                        AddCjkAlias(aliases, installed, name, sans);
                 if (!string.IsNullOrEmpty(jhengHei))
                     foreach (string name in new[] { "PingFang TC", "Heiti TC", "Noto Sans CJK TC" })
-                        AddAlias(aliases, name, jhengHei);
+                        AddCjkAlias(aliases, installed, name, jhengHei);
                 if (!string.IsNullOrEmpty(simSun))
-                    AddAlias(aliases, "Songti SC", simSun);
+                    AddCjkAlias(aliases, installed, "Songti SC", simSun);
                 if (!string.IsNullOrEmpty(kaiTi))
-                    AddAlias(aliases, "Kaiti SC", kaiTi);
+                    AddCjkAlias(aliases, installed, "Kaiti SC", kaiTi);
+                // Latin fallback aliases for families missing on Windows. Do not add a group when
+                // the name is already installed: SVG.NET FindFont scans every name in a group and
+                // returns the first installed one, so an alias whose target is also installed
+                // would hijack requests for that target (e.g. Times New Roman -> Georgia).
+                string latinSans = arial ?? segoe ?? yaHei ?? sans;
+                if (!string.IsNullOrEmpty(latinSans))
+                    foreach (string name in new[] { "Helvetica", "Helvetica Neue", "HelveticaNeue",
+                        "Liberation Sans", "Nimbus Sans", "Nimbus Sans L", "Lucida Grande" })
+                        if (!installed.Contains(name)) AddAlias(aliases, name, latinSans);
+                string serif = timesNewRoman ?? simSun;
+                if (!string.IsNullOrEmpty(serif))
+                    foreach (string name in new[] { "Georgia", "Garamond", "Book Antiqua",
+                        "Palatino Linotype", "Liberation Serif" })
+                        if (!installed.Contains(name)) AddAlias(aliases, name, serif);
+                string mono = courierNew ?? "Courier New";
+                foreach (string name in new[] { "Liberation Mono", "Lucida Console" })
+                    if (!installed.Contains(name)) AddAlias(aliases, name, mono);
             }
         }
 
@@ -102,6 +158,74 @@ namespace DrawioOleServer
             foreach (var group in aliases)
                 if (group.Length > 0 && group[0].Equals(alias, StringComparison.OrdinalIgnoreCase)) return;
             aliases.Add(new[] { alias, native });
+        }
+
+        static void AddCjkAlias(List<string[]> aliases, HashSet<string> installed, string alias, string native)
+        {
+            if (!string.IsNullOrEmpty(alias)) s_cjkFamilies.Add(alias);
+            if (!string.IsNullOrEmpty(native)) s_cjkFamilies.Add(native);
+            if (string.IsNullOrEmpty(alias) || installed.Contains(alias)) return;
+            AddAlias(aliases, alias, native);
+        }
+
+        static bool ContainsCjk(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (char c in text)
+            {
+                if ((c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) ||
+                    (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0xAC00 && c <= 0xD7AF))
+                    return true;
+            }
+            return false;
+        }
+
+        static string SelectCjkFamily(string familyList)
+        {
+            if (string.IsNullOrEmpty(familyList)) return s_cjkFallback;
+            foreach (string part in familyList.Split(','))
+            {
+                string name = part.Trim().Trim('"', '\'', ' ');
+                if (s_cjkFamilies.Contains(name)) return name;
+            }
+            return s_cjkFallback;
+        }
+
+        static void NormalizeCjkFontFamilies(XDocument xdoc)
+        {
+            if (string.IsNullOrEmpty(s_cjkFallback)) return;
+            foreach (var e in xdoc.Descendants())
+            {
+                string local = e.Name.LocalName;
+                if (local != "text" && local != "tspan") continue;
+                if (!ContainsCjk(e.Value)) continue;
+                var famAttr = e.Attribute("font-family");
+                var styleAttr = e.Attribute("style");
+                string familyList = famAttr != null ? famAttr.Value : null;
+                if (string.IsNullOrEmpty(familyList) && styleAttr != null)
+                {
+                    var m = Regex.Match(styleAttr.Value, @"font-family\s*:\s*([^;]+)", RegexOptions.IgnoreCase);
+                    if (m.Success) familyList = m.Groups[1].Value;
+                }
+                // Pick the first CJK-capable family in the list (including macOS/Linux aliases
+                // above) so a preceding Latin-only family (Helvetica/Arial) cannot force GDI
+                // glyph fallback to SimSun and drop bold; otherwise use the CJK fallback.
+                string chosen = SelectCjkFamily(familyList);
+                if (string.IsNullOrEmpty(chosen)) continue;
+                if (famAttr != null)
+                {
+                    famAttr.Value = chosen;
+                }
+                else if (styleAttr != null && Regex.IsMatch(styleAttr.Value, @"font-family\s*:", RegexOptions.IgnoreCase))
+                {
+                    styleAttr.Value = Regex.Replace(styleAttr.Value, @"(font-family\s*:\s*)[^;]+",
+                        "${1}" + chosen, RegexOptions.IgnoreCase);
+                }
+                else
+                {
+                    e.SetAttributeValue("font-family", chosen);
+                }
+            }
         }
 
         public PreviewResult Convert(string svg, byte[] pngFallback, Native.SIZE extentHimetric)
@@ -175,12 +299,14 @@ namespace DrawioOleServer
 
         public static SvgDocument PreprocessSvg(string svg, out int width, out int height)
         {
+            RegisterLocalizedFonts();
             width = 0; height = 0;
             XDocument xdoc = XDocument.Parse(NormalizeAdaptiveColors(svg));
             foreach (var node in xdoc.Descendants().Where(e => e.Name.LocalName == "foreignObject").ToList())
                 node.Remove();
             foreach (var sw in xdoc.Descendants().Where(e => e.Name.LocalName == "switch" && e.Value.Contains("Text is not SVG")).ToList())
                 sw.Remove();
+            NormalizeCjkFontFamilies(xdoc);
             var root = xdoc.Root;
             if (root == null) return null;
             double minX = 0, minY = 0;
