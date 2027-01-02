@@ -73,4 +73,8 @@ if (Test-Path "$root\webapp") {
   if (-not (Test-Path "$out\webapp")) { New-Item -ItemType Directory -Force "$out\webapp" | Out-Null }
   Copy-Item "$root\webapp\*" "$out\webapp" -Recurse -Force
 }
-if (Test-Path "$root\fixtures") { Copy-Item "$root\fixtures" "$out\fixtures" -Recurse -Force }
+if (Test-Path "$root\fixtures") {
+  $fixturesOut = Join-Path $out 'fixtures'
+  if (Test-Path $fixturesOut) { Remove-Item $fixturesOut -Recurse -Force }
+  Copy-Item "$root\fixtures" $fixturesOut -Recurse -Force
+}

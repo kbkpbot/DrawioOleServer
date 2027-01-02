@@ -15,7 +15,7 @@ static class RunTests
             { "com", "ComContract" }, { "storage", "StorageTests" },
             { "preview", "PreviewTests" }, { "editor", "EditorTests" }, { "file", "PersistFileTests" },
             { "reopen", "ReopenTests" }, { "realfile", "RealFileTests" }, { "editprop", "EditPropagationTests" },
-            { "boundary", "BoundaryTests" }, { "comedge", "ComBoundaryTests" }
+            { "visual", "VisualTests" }, { "boundary", "BoundaryTests" }, { "comedge", "ComBoundaryTests" }
         };
         string[] names = suite == "all"
             ? new[] { "ComContract", "ComBoundaryTests", "BoundaryTests", "StorageTests", "PreviewTests", "EditorTests", "PersistFileTests", "ReopenTests", "EditPropagationTests" }

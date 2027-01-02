@@ -66,6 +66,27 @@ namespace DrawioOleServer
             return result;
         }
 
+        public static bool RenderSvgAndPng(string xml, int timeoutMs, out string svg, out byte[] png)
+        {
+            string resultSvg = null;
+            byte[] resultPng = null;
+            Program.RunOnSta(() =>
+            {
+                try
+                {
+                    Ensure(timeoutMs);
+                    s_bridge.RequestInitialLoad(xml ?? OleStorage.DefaultDiagramXml);
+                    s_bridge.WaitForLoad(timeoutMs);
+                    resultSvg = s_bridge.ExportSvg(timeoutMs);
+                    resultPng = s_bridge.ExportPng(timeoutMs);
+                }
+                catch (Exception ex) { Program.LogWrite("PreviewRenderer error: " + ex.Message); }
+            });
+            svg = resultSvg;
+            png = resultPng;
+            return !string.IsNullOrEmpty(svg) && png != null && png.Length > 0;
+        }
+
         static void Ensure(int timeoutMs)
         {
             if (s_ready) return;
