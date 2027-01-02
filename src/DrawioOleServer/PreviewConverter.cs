@@ -210,6 +210,8 @@ namespace DrawioOleServer
                 // Pick the first CJK-capable family in the list (including macOS/Linux aliases
                 // above) so a preceding Latin-only family (Helvetica/Arial) cannot force GDI
                 // glyph fallback to SimSun and drop bold; otherwise use the CJK fallback.
+                // Nested tspans without their own font-family inherit the normalized text.
+                if (local == "tspan" && string.IsNullOrEmpty(familyList)) continue;
                 string chosen = SelectCjkFamily(familyList);
                 if (string.IsNullOrEmpty(chosen)) continue;
                 if (famAttr != null)
@@ -224,6 +226,106 @@ namespace DrawioOleServer
                 else
                 {
                     e.SetAttributeValue("font-family", chosen);
+                }
+            }
+        }
+
+        sealed class HtmlTextRun
+        {
+            public string Text;
+            public bool Bold;
+            public HtmlTextRun(string text, bool bold) { Text = text; Bold = bold; }
+        }
+
+        static bool? ParseFontWeightValue(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            string v = value.Trim().ToLowerInvariant();
+            int bang = v.IndexOf('!');
+            if (bang >= 0) v = v.Substring(0, bang).Trim();
+            if (v == "bold" || v == "bolder") return true;
+            if (v == "normal" || v == "lighter") return false;
+            if (v == "inherit" || v == "initial" || v == "unset") return null;
+            int num;
+            if (int.TryParse(v, out num)) return num >= 600;
+            return null;
+        }
+
+        static void CollectHtmlTextRuns(XElement el, bool parentBold, List<HtmlTextRun> runs)
+        {
+            string tag = el.Name.LocalName.ToLowerInvariant();
+            if (tag == "script" || tag == "style") return;
+            bool bold = parentBold;
+            if (tag == "b" || tag == "strong") bold = true;
+            bool? explicitWeight = null;
+            string style = (string)el.Attribute("style");
+            if (!string.IsNullOrEmpty(style))
+            {
+                var m = Regex.Match(style, @"(?:^|;)\s*font-weight\s*:\s*([^;]+)", RegexOptions.IgnoreCase);
+                if (m.Success) explicitWeight = ParseFontWeightValue(m.Groups[1].Value);
+            }
+            if (!explicitWeight.HasValue)
+            {
+                var attr = el.Attribute("font-weight");
+                if (attr != null) explicitWeight = ParseFontWeightValue(attr.Value);
+            }
+            if (explicitWeight.HasValue) bold = explicitWeight.Value;
+            foreach (var node in el.Nodes())
+            {
+                var txt = node as XText;
+                if (txt != null)
+                {
+                    if (txt.Value.Length > 0) runs.Add(new HtmlTextRun(txt.Value, bold));
+                    continue;
+                }
+                var child = node as XElement;
+                if (child == null) continue;
+                if (child.Name.LocalName.Equals("br", StringComparison.OrdinalIgnoreCase))
+                {
+                    runs.Add(new HtmlTextRun("\n", bold));
+                    continue;
+                }
+                CollectHtmlTextRuns(child, bold, runs);
+            }
+        }
+
+        // draw.io HTML labels export rich-text formatting (e.g. <b>, <strong>, inline
+        // font-weight) inside <foreignObject>, while the sibling <text> fallback used by
+        // SVG.NET is plain text. Promote bold runs from the HTML before foreignObject is
+        // dropped so rich-text bold survives in vector previews.
+        static void PromoteHtmlTextFormatting(XDocument xdoc)
+        {
+            foreach (var fo in xdoc.Descendants().Where(e => e.Name.LocalName == "foreignObject").ToList())
+            {
+                XElement text = fo.ElementsAfterSelf().FirstOrDefault(e => e.Name.LocalName == "text");
+                if (text == null && fo.Parent != null)
+                    text = fo.Parent.Elements().FirstOrDefault(e => e.Name.LocalName == "text");
+                if (text == null || text.HasElements) continue;
+                var rawRuns = new List<HtmlTextRun>();
+                CollectHtmlTextRuns(fo, false, rawRuns);
+                var runs = new List<HtmlTextRun>();
+                foreach (var run in rawRuns)
+                {
+                    if (run.Text.Length == 0) continue;
+                    if (runs.Count > 0 && runs[runs.Count - 1].Bold == run.Bold)
+                        runs[runs.Count - 1].Text += run.Text;
+                    else
+                        runs.Add(new HtmlTextRun(run.Text, run.Bold));
+                }
+                if (runs.Count == 0 || !runs.Any(r => r.Bold)) continue;
+                string full = string.Concat(runs.Select(r => r.Text));
+                if (!string.Equals(text.Value, full, StringComparison.Ordinal)) continue;
+                if (runs.All(r => r.Bold))
+                {
+                    text.SetAttributeValue("font-weight", "bold");
+                    continue;
+                }
+                text.RemoveNodes();
+                foreach (var run in runs)
+                {
+                    var tspan = new XElement(text.Name.Namespace + "tspan",
+                        new XAttribute("font-weight", run.Bold ? "bold" : "normal"), run.Text);
+                    text.Add(tspan);
                 }
             }
         }
@@ -302,6 +404,7 @@ namespace DrawioOleServer
             RegisterLocalizedFonts();
             width = 0; height = 0;
             XDocument xdoc = XDocument.Parse(NormalizeAdaptiveColors(svg));
+            PromoteHtmlTextFormatting(xdoc);
             foreach (var node in xdoc.Descendants().Where(e => e.Name.LocalName == "foreignObject").ToList())
                 node.Remove();
             foreach (var sw in xdoc.Descendants().Where(e => e.Name.LocalName == "switch" && e.Value.Contains("Text is not SVG")).ToList())

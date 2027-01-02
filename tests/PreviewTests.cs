@@ -138,6 +138,49 @@ static class PreviewTests
         }
         Console.WriteLine("  OK Helvetica/Arial CJK font mapping avoids fallback");
 
+        // Regression: draw.io rich-text labels encode bold as inline HTML inside
+        // <foreignObject>; the sibling <text> fallback carries plain text only.
+        // PreprocessSvg must promote HTML bold runs to font-weight/tspans before
+        // dropping foreignObject, otherwise rich-text bold disappears in previews.
+        string richBoldSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"260\" height=\"130\" viewBox=\"0 0 260 130\">" +
+            "<switch><foreignObject width=\"100%\" height=\"100%\"><div xmlns=\"http://www.w3.org/1999/xhtml\" style=\"display: flex;\">" +
+            "<div style=\"box-sizing: border-box; font-size: 0; text-align: center;\"><div style=\"display: inline-block; font-size: 24px; font-family: 'Microsoft YaHei';\">" +
+            "<b>\u7CFB\u7EDF</b></div></div></div></foreignObject>" +
+            "<text x=\"10\" y=\"45\" fill=\"#222222\" font-family=\"'Microsoft YaHei'\" font-size=\"24px\">\u7CFB\u7EDF</text></switch>" +
+            "<text x=\"10\" y=\"105\" fill=\"#222222\" font-family=\"'Microsoft YaHei'\" font-size=\"24px\">\u7CFB\u7EDF</text></svg>";
+        int rw, rh;
+        var richDoc = SvgNetPreviewConverter.PreprocessSvg(richBoldSvg, out rw, out rh);
+        using (var rb = new Bitmap(rw, rh))
+        using (var rg = Graphics.FromImage(rb))
+        {
+            rg.Clear(Color.White);
+            richDoc.Draw(rg, new SizeF(rw, rh));
+            int upper = 0, lower = 0;
+            for (int y = 10; y < 60; y++) for (int x = 5; x < 120; x++)
+                if (rb.GetPixel(x, y).R < 128) upper++;
+            for (int y = 70; y < 125; y++) for (int x = 5; x < 120; x++)
+                if (rb.GetPixel(x, y).R < 128) lower++;
+            RunTests.Assert(upper > lower * 1.15,
+                "Rich-text HTML bold is preserved as bold (rich " + upper + " vs plain " + lower + ")");
+        }
+        string richPartialSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"260\" height=\"60\" viewBox=\"0 0 260 60\">" +
+            "<switch><foreignObject width=\"100%\" height=\"100%\"><div xmlns=\"http://www.w3.org/1999/xhtml\">" +
+            "<div style=\"font-size: 20px; font-family: 'Microsoft YaHei';\">\u8F68<b>\u9053</b>\u4FE1\u53F7</div>" +
+            "</div></foreignObject>" +
+            "<text x=\"10\" y=\"40\" fill=\"#222222\" font-family=\"'Microsoft YaHei'\" font-size=\"20px\">\u8F68\u9053\u4FE1\u53F7</text></switch></svg>";
+        int pw2, ph2;
+        var partialDoc = SvgNetPreviewConverter.PreprocessSvg(richPartialSvg, out pw2, out ph2);
+        bool boldSpan = false;
+        foreach (var el in partialDoc.Descendants())
+        {
+            var span = el as Svg.SvgTextSpan;
+            if (span != null && span.FontWeight == Svg.SvgFontWeight.Bold &&
+                span.Content != null && span.Content.IndexOf('\u9053') >= 0)
+                boldSpan = true;
+        }
+        RunTests.Assert(boldSpan, "Rich-text partial bold becomes a bold tspan");
+        Console.WriteLine("  OK rich-text HTML bold preserved in SVG preview");
+
         // Regression: negative viewBox origin must be preserved, not clipped to (0,0)
         string offsetSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -20 100 50\">" +
             "<rect x=\"-10\" y=\"-20\" width=\"100\" height=\"50\" fill=\"#6d6e71\"/></svg>";

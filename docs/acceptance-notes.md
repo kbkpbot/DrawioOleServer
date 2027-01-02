@@ -230,6 +230,13 @@
 - **回归测试**：新增 `scripts/test-wps-edit-preview.ps1`（纯 ASCII，60 秒 watchdog）并纳入 `scripts/acceptance.ps1`：WPS 演示插入了 `fixtures/sample.drawio`，激活编辑、移动图形并保存退出；断言服务端日志包含 `EDITOR SAVED`、`SaveStorageNow: wrote`、`OnShowWindow(False)`、`OnEditorClosed: SendOnClose`，且 `SendOnClose` 之后 WPS 调用了 `IOleObject.Unadvise`/`IDataObject.DUnadvise`；保存 pptx 后断言 `ppt/embeddings/oleObject*.bin`（>1000 B）、`ppt/media/image*.emf`（>100 B）与内嵌 XML 存在。
 - **验证**：全量 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（455 秒，含新增 `test-wps-edit-preview.ps1`、`test-word-reactivate.ps1`、PowerPoint/WPS/Excel 集成、离线流量、无服务器查看）；定向 `test-word-edit`、`test-word-reactivate`、`test-word-resize`、`test-reopen-editor*`、`test-close-editor-wps`、`test-editor-edit-propagation` 通过；`DrawioOleServer.Tests.exe all`（`DRAWIO_OLE_DIAG=1`）9 套件 `ALL PASS`。
 
+## 2027-01-02 富文本加粗在预览中丢失修复
+
+- **现象**：draw.io 中通过富文本（选中文字后加粗，或标签值为 `<b>...</b>`）加粗的文字，在预览 EMF 中为常规字重；整格通过格式面板加粗（`fontStyle=1`）的文字预览正常。
+- **根因**：draw.io 导出的 HTML 标签在 `<switch>` 中同时包含 `<foreignObject>`（富文本 HTML，含 `<b>`/`<strong>`/内联 `font-weight`）与 `<text>` 回退（纯文本，无任何内联格式）。`PreprocessSvg` 删除 `<foreignObject>` 后直接使用 `<text>`，导致富文本加粗信息丢失；浏览器 PNG 渲染使用 `<foreignObject>`，所以 draw.io 自身显示为粗体。
+- **修复**：`PromoteHtmlTextFormatting()` 在删除 `<foreignObject>` 前遍历 HTML 节点收集带粗体状态的文本 run（支持 `b`/`strong` 及 style/属性中的 `font-weight: bold|bolder|>=600`），与同 `<switch>` 的 `<text>` 纯文本完全匹配时：整段加粗写入 `<text font-weight="bold">`，局部加粗重写为 `<tspan font-weight="bold|normal">`（`NormalizeCjkFontFamilies` 不再给无显式字体的子 `<tspan>` 覆盖 font-family）。
+- **验证**：`PreviewTests` 新增整段富文本加粗像素权重断言与局部加粗 `SvgTextSpan.FontWeight=Bold` 断言；以真实 draw.io 导出夹具（`fixtures/sample.drawio` 改 `<b>消息</b>`、`轨<b>道</b>` 与 `fontStyle=1`）跑 `realfile` 导出并转换 EMF，预览与 draw.io PNG 一致（整段与局部加粗均恢复，整格 `fontStyle=1` 保持）。
+
 ## 2027-01-02 字体映射与 fallback 审核修复
 
 - **审核方法**：临时探针加载 `out\DrawioOleServer.exe` / `Svg.dll`，调用 `SvgNetPreviewConverter.RegisterLocalizedFonts()` 后打印 `SvgFontManager.LocalizedFamilyNames` 全部分组与 `FontFamily.Families` 的 `Name/GetName(0x0409)/GetName(0x0804)`，并对 `Helvetica`、`Arial`、`Times New Roman`、`Georgia`、`Microsoft YaHei`、`SimSun`、`PingFang SC`、`Noto Sans SC` 等逐一调用 `SvgFontManager.FindFont` 与 `SvgElement.ValidateFontFamily`。
