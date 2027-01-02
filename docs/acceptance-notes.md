@@ -132,6 +132,16 @@
 - tag `v1.2.0`（`3202d3e`），GitHub Release「v1.2.0 — Word 编辑回流、Excel/WPS 回归与官方 COM 接口契约加固」，附带 `DrawioOleServer-v1.2.0-win-x64.zip`（31.2 MB，2552 entries）。
 - 中英文 README 与 `docs/AGENT-HANDOVER.md` 下载链接/打包命令已同步至 v1.2.0。
 
+## 2027-01-02 自定义 in-process OLE handler 实验（未启用，保留为可选）
+
+- 按 `docs/superpowers/plans/2027-01-02-custom-ole-handler.md` 实现 x64 C++ 聚合 handler（`src/OleHandler/DrawioOleHandler.cpp`，`out/DrawioOleHandler.dll`），`IPersistStorage::Load` 缓存容器 `IStorage` 并主动创建/加载 EXE 服务实例；`IOleObject::DoVerb` 试验了直连已加载 EXE 实例与委派默认处理程序两种路径。
+- 实证结果：
+  - 自定义 handler 能被 Word 加载并成功 `OleCreateDefaultHandler` + `IPersistStorage::Load` 到 EXE 服务端；双击编辑器能正确显示图1.15。
+  - 直连已加载 EXE 实例时，`SaveStorageNow` 可写入 568 字符，但 Word `SaveAs2` 仍挂起（默认处理程序未进入 running 状态）。
+  - 委派默认处理程序时 `SaveAs2` 不挂起，但默认处理程序仍新建未 `Load` 的 EXE 实例并直接对其 `HandsOffStorage`，`oleObject1.bin` 仍为 0 B。
+  - **回归**：启用自定义 handler 后 `scripts/test-wps.ps1` 3 次均 180 s 超时（WPS 插入路径不兼容）。
+- 结论：`register.ps1 -UseCustomHandler` / `verify-registry.ps1 -UseCustomHandler` 保留为实验开关，**默认仍注册 `ole32.dll`**；`scripts/test-word-file-insert.ps1` 仅作诊断、不纳入验收。默认配置 9 套件 `ALL PASS`、`scripts/acceptance.ps1` → `ACCEPTANCE PASS`。
+
 ## 2027-01-01 Word「由文件创建」双击显示默认图（显示已修复，保存回流仍有宿主限制）
 
 - **现象**：Word 新建文档，通过「由文件创建」插入 `图1.15_模型火车控制系统.drawio`，预览 EMF 正确（62500 B）；双击打开编辑器却显示默认「Hello draw.io OLE」。

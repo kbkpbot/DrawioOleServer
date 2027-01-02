@@ -1,14 +1,16 @@
-param([switch]$Machine, [string]$ExePath)
+param([switch]$Machine, [switch]$UseCustomHandler, [string]$ExePath)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $base = if ($Machine) { 'HKLM:\SOFTWARE\Classes' } else { 'HKCU:\Software\Classes' }
 $clsid = '{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}'
 if (-not $ExePath) { $ExePath = Join-Path $root 'out\DrawioOleServer.exe' }
 $exe = "`"$ExePath`""
+$dll = "`"$((Join-Path (Split-Path -Parent $ExePath) 'DrawioOleHandler.dll'))`""
+$handlerExpected = if ($UseCustomHandler) { $dll } else { 'ole32.dll' }
 $checks = @(
   @{ P = "CLSID\$clsid"; N = '(default)'; V = 'Draw.io Diagram' },
   @{ P = "CLSID\$clsid\LocalServer32"; N = '(default)'; V = $exe },
-  @{ P = "CLSID\$clsid\InprocHandler32"; N = '(default)'; V = 'ole32.dll' },
+  @{ P = "CLSID\$clsid\InprocHandler32"; N = '(default)'; V = $handlerExpected },
   @{ P = "CLSID\$clsid\ProgID"; N = '(default)'; V = 'DrawioOle.Document' },
   @{ P = "CLSID\$clsid\Insertable"; N = '(default)'; V = '' },
   @{ P = "CLSID\$clsid\MiscStatus"; N = '(default)'; V = '0' },

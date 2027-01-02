@@ -17,7 +17,8 @@ if ($Uninstall) {
   Write-Host 'UNINSTALLED'
   exit 0
 }
-if (-not (Test-Path (Join-Path $root 'out\DrawioOleServer.exe'))) {
+if (-not (Test-Path (Join-Path $root 'out\DrawioOleServer.exe')) -or
+    -not (Test-Path (Join-Path $root 'out\DrawioOleHandler.dll'))) {
   & (Join-Path $root 'build.ps1') -Target All
 }
 New-Item -ItemType Directory -Force $dest | Out-Null

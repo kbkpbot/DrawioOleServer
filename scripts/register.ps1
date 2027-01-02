@@ -1,4 +1,4 @@
-param([switch]$Unregister, [switch]$Machine, [string]$ExePath)
+param([switch]$Unregister, [switch]$Machine, [switch]$UseCustomHandler, [string]$ExePath)
 $ErrorActionPreference = 'Stop'
 function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
   foreach ($path in $paths) {
@@ -14,9 +14,12 @@ $hive = if ($Machine) { [Microsoft.Win32.Registry]::LocalMachine } else { [Micro
 $hiveRoot = if ($Machine) { 'SOFTWARE\Classes' } else { 'Software\Classes' }
 $clsid = '{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}'
 $handler = '{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}'
+$oleHandler = '{C8B2E4D0-7A1F-4C6B-9E3A-5D2F1B8C7A11}'
 $cat = '{89BCB740-6119-101A-BCB7-00DD010655AF}'
 if (-not $ExePath) { $ExePath = Join-Path $root 'out\DrawioOleServer.exe' }
 $exe = "`"$ExePath`""
+$dllPath = Join-Path (Split-Path -Parent $ExePath) 'DrawioOleHandler.dll'
+$dll = "`"$dllPath`""
 $backupDir = Join-Path $env:LOCALAPPDATA 'DrawioOleServerAssoc'
 $backupName = if ($Machine) { 'drawio-assoc-machine.json' } else { 'drawio-assoc-user.json' }
 $backup = Join-Path $backupDir $backupName
@@ -94,6 +97,8 @@ if ($Unregister) {
   Invoke-SafeRemove @("$base\CLSID\$clsid") -Recurse
   Invoke-SafeRemove @("$base\DrawioOle.Document") -Recurse
   Invoke-SafeRemove @("$base\CLSID\$handler") -Recurse
+  Invoke-SafeRemove @("$base\CLSID\$oleHandler") -Recurse
+  Set-Reg "CLSID\$clsid\InprocHandler32" '(default)' 'ole32.dll'
   Restore-DrawioAssoc
 } else {
   Backup-DrawioAssoc
@@ -112,7 +117,16 @@ if ($Unregister) {
   }
   Set-Reg "CLSID\$clsid" '(default)' 'Draw.io Diagram'
   Set-Reg "CLSID\$clsid\LocalServer32" '(default)' $exe
-  Set-Reg "CLSID\$clsid\InprocHandler32" '(default)' 'ole32.dll'
+  # Experimental custom handler (opt-in): fixes Word "Create from file" activation display
+  # but breaks WPS insertion and does not fix Word save-back. Default stays ole32.dll.
+  if ($UseCustomHandler) {
+    Set-Reg "CLSID\$clsid\InprocHandler32" '(default)' $dll
+    Set-Reg "CLSID\$oleHandler" '(default)' 'Draw.io OLE Handler'
+    Set-Reg "CLSID\$oleHandler\InprocServer32" '(default)' $dll
+    Set-Reg "CLSID\$oleHandler\InprocServer32" 'ThreadingModel' 'Apartment'
+  } else {
+    Set-Reg "CLSID\$clsid\InprocHandler32" '(default)' 'ole32.dll'
+  }
   Set-Reg "CLSID\$clsid\ProgID" '(default)' 'DrawioOle.Document'
   Set-Reg "CLSID\$clsid\Insertable" '(default)' ''
   # 131089 | OLEMISC_INSERTABLE (0x80000): exposes the class in Office's Insert Object list.
