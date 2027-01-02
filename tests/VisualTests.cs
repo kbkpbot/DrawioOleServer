@@ -83,8 +83,8 @@ static class VisualTests
             Description = "9~12px 小字号与 24~40px 大字号",
             MaxDiffRatio = 0.0866, MinSsim = 0.801 },
         new VisualCase { Id = "images-datauri", Name = "嵌入图片", File = "visual/images-datauri.drawio",
-            Description = "data URI 图片与等比/固定缩放",
-            MaxDiffRatio = 0.0166, MinSsim = 0.943 }
+            Description = "data URI PNG/SVG 图片、缩放与固定尺寸嵌入",
+            MaxDiffRatio = 0.0570, MinSsim = 0.896 }
     };
 
     static readonly double[] GaussianKernel = MakeGaussianKernel();
@@ -182,6 +182,25 @@ static class VisualTests
             RunTests.Assert(p.A == 255 && p.R == 255 && p.G == 255 && p.B == 255,
                 "Transparent reference PNG composites onto white");
         }
+        string xmlA = "<mxfile host=\"test\"><diagram id=\"a\" name=\"a\"><mxGraphModel><root>" +
+            "<mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>" +
+            "<mxCell id=\"2\" value=\"A\" style=\"rounded=1;html=1;\" vertex=\"1\" parent=\"1\">" +
+            "<mxGeometry x=\"0\" y=\"0\" width=\"80\" height=\"40\" as=\"geometry\"/></mxCell>" +
+            "</root></mxGraphModel></diagram></mxfile>";
+        string xmlB = "<mxfile host=\"test\"><diagram id=\"b\" name=\"b\"><mxGraphModel><root>" +
+            "<mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>" +
+            "<mxCell id=\"2\" value=\"B\" style=\"rounded=1;html=1;\" vertex=\"1\" parent=\"1\">" +
+            "<mxGeometry x=\"0\" y=\"0\" width=\"160\" height=\"80\" as=\"geometry\"/></mxCell>" +
+            "</root></mxGraphModel></diagram></mxfile>";
+        string svgA, svgB; byte[] pngA, pngB;
+        RunTests.Assert(PreviewRenderer.RenderSvgAndPng(xmlA, 30000, out svgA, out pngA), "Sequential export A failed");
+        RunTests.Assert(PreviewRenderer.RenderSvgAndPng(xmlB, 30000, out svgB, out pngB), "Sequential export B failed");
+        RunTests.Assert(!string.Equals(svgA, svgB, StringComparison.Ordinal), "Sequential export returned stale SVG");
+        int seqAw, seqAh, seqBw, seqBh;
+        using (var ms = new MemoryStream(pngA)) using (var img = Image.FromStream(ms)) { seqAw = img.Width; seqAh = img.Height; }
+        using (var ms = new MemoryStream(pngB)) using (var img = Image.FromStream(ms)) { seqBw = img.Width; seqBh = img.Height; }
+        RunTests.Assert(seqBw > seqAw && seqBh > seqAh,
+            "Sequential export returned stale PNG size " + seqAw + "x" + seqAh + " -> " + seqBw + "x" + seqBh);
         string tmpRoot = Path.Combine(Path.GetTempPath(), "drawio-ole-visual-selftest-" + System.Diagnostics.Process.GetCurrentProcess().Id);
         string tmpReport = Path.Combine(tmpRoot, "report");
         Directory.CreateDirectory(tmpRoot);
@@ -193,6 +212,13 @@ static class VisualTests
             RunTests.Assert(!ok && File.Exists(Path.Combine(tmpReport, "missing", "metrics.txt")),
                 "Missing fixture fails without throwing");
             RunTests.Assert(line.Contains("Fixture not found"), "Missing fixture error recorded: " + line);
+
+            File.WriteAllText(Path.Combine(tmpRoot, "empty.drawio"), "  \r\n", new UTF8Encoding(false));
+            var empty = new VisualCase { Id = "empty", Name = "Empty fixture", File = "empty.drawio", Description = "selftest" };
+            bool emptyOk = RunCase(empty, tmpRoot, tmpReport, out line);
+            RunTests.Assert(!emptyOk && File.Exists(Path.Combine(tmpReport, "empty", "metrics.txt")),
+                "Empty fixture fails without throwing");
+            RunTests.Assert(line.Contains("Fixture is empty"), "Empty fixture error recorded: " + line);
         }
         finally { try { Directory.Delete(tmpRoot, true); } catch { } }
         Console.WriteLine("  OK comparison self-tests");
@@ -212,6 +238,7 @@ static class VisualTests
             string fixturePath = Path.Combine(fixturesDir, c.File.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(fixturePath)) throw new FileNotFoundException("Fixture not found", fixturePath);
             string xml = File.ReadAllText(fixturePath, Encoding.UTF8);
+            if (string.IsNullOrWhiteSpace(xml)) throw new Exception("Fixture is empty");
             string svg; byte[] png;
             if (!PreviewRenderer.RenderSvgAndPng(xml, 30000, out svg, out png))
                 throw new Exception("draw.io SVG/PNG export failed");

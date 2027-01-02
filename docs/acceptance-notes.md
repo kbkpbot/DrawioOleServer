@@ -10,7 +10,7 @@
   - 关闭 `PromoteHtmlTextFormatting()`：`text-bold-rich` FAIL（diff=0.091689 > 0.088000），退出码 1；
   - 关闭 `NormalizeAdaptiveColors()`：19/19 FAIL（`colors-adaptive` diff=0.526445、ssim=0.4448 等），退出码 19；
   - 关闭 `RegisterLocalizedFonts()`：5 个用例 FAIL（`text-cjk-fonts`、`text-bold-whole`、`text-bold-rich`、`shapes-overlap`、`images-datauri`），退出码 5。
-- **夹具暴露并修复的问题**：富文本局部加粗原来拆成逐 run 的 `<tspan>` 后空格丢失；已改为 `xml:space="preserve"` + 普通文本节点 + 加粗 `<tspan>`，并新增 `PreviewTests` 富文本空格回归断言。嵌入位图的平滑缩放（Chromium PNG vs GDI+ EMF 回放）仍是 GDI+ EMF 重采样限制；`images-datauri` 夹具使用纯色 data URI 图片验证嵌入/位置/缩放，不依赖该差异。
+- **夹具暴露并修复的问题**：富文本局部加粗原来拆成逐 run 的 `<tspan>` 后空格丢失；已改为 `xml:space="preserve"` + 普通文本节点 + 加粗 `<tspan>`，并新增 `PreviewTests` 富文本空格回归断言。`images-datauri` 夹具现包含缩放纯色 PNG、高分辨率多色 PNG 与 `image/svg+xml` data URI 图片，验证嵌入、位置与缩放；Chromium PNG 对图像边缘的平滑重采样与 GDI+ EMF 回放仍存在已知差异（`diff=0.054793`、`SSIM=0.9049`，阈值相应校准为 `0.0570/0.896`）。
 
 ## 自动化验收（`scripts/acceptance.ps1`）
 
