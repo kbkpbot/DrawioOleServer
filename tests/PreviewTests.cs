@@ -121,14 +121,17 @@ static class PreviewTests
         // Helvetica is not installed on Windows and previously fell back to Microsoft Sans
         // Serif, while CJK labels under Helvetica/Arial fell back to SimSun and lost bold.
         string[] installedFamilies = FontFamily.Families.Select(f => f.Name).ToArray();
-        bool helveticaMapped = false;
-        foreach (var group in Svg.SvgFontManager.LocalizedFamilyNames)
-            if (group.Length > 1 && string.Equals(group[0], "Helvetica", StringComparison.OrdinalIgnoreCase))
-                foreach (var name in group.Skip(1))
-                    if (installedFamilies.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
-                        helveticaMapped = true;
-        RunTests.Assert(helveticaMapped, "Helvetica alias targets an installed font");
         var installedSet = new HashSet<string>(installedFamilies, StringComparer.OrdinalIgnoreCase);
+        if (!installedSet.Contains("Helvetica"))
+        {
+            bool helveticaMapped = false;
+            foreach (var group in Svg.SvgFontManager.LocalizedFamilyNames)
+                if (group.Length > 1 && string.Equals(group[0], "Helvetica", StringComparison.OrdinalIgnoreCase))
+                    foreach (var name in group.Skip(1))
+                        if (installedFamilies.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+                            helveticaMapped = true;
+            RunTests.Assert(helveticaMapped, "Helvetica alias targets an installed font");
+        }
         foreach (var group in Svg.SvgFontManager.LocalizedFamilyNames)
         {
             if (group.Length < 2) continue;

@@ -11,11 +11,16 @@ static class EditPropagationTests
     {
         public int SaveCalls;
         public int LayoutCalls;
+        public int ShowWindowFalseCalls;
         public int SaveObject() { Interlocked.Increment(ref SaveCalls); return Native.S_OK; }
         public int GetMoniker(uint a, uint b, out IntPtr p) { p = IntPtr.Zero; return Native.E_NOTIMPL; }
         public int GetContainer(out IntPtr p) { p = IntPtr.Zero; return Native.E_NOTIMPL; }
         public int ShowObject() { return Native.S_OK; }
-        public int OnShowWindow(int f) { return Native.S_OK; }
+        public int OnShowWindow(int f)
+        {
+            if (f == 0) Interlocked.Increment(ref ShowWindowFalseCalls);
+            return Native.S_OK;
+        }
         public int RequestNewObjectLayout() { Interlocked.Increment(ref LayoutCalls); return Native.S_OK; }
     }
 
@@ -63,6 +68,44 @@ static class EditPropagationTests
 
     public static int Run()
     {
+        // Editor close without an intervening NotifyChanged must still hide the object and
+        // send OnClose for non-Word containers; Word must skip both to protect save-back.
+        var closeObj = new DrawioOleObject();
+        var closeSite = new Site();
+        closeObj.SetClientSite(closeSite);
+        var closeSink = new Sink();
+        uint closeCookie;
+        RunTests.Assert(((IOleObject)closeObj).SetHostNames("WPS Presentation", "DrawioOle.Document") == Native.S_OK,
+            "SetHostNames WPS");
+        IntPtr closeSinkUnknown = Marshal.GetIUnknownForObject(closeSink);
+        RunTests.Assert(((IOleObject)closeObj).Advise(closeSink, out closeCookie) == Native.S_OK,
+            "Advise WPS sink");
+        Marshal.Release(closeSinkUnknown);
+        closeObj.NotifyShowWindow(true);
+        closeObj.OnEditorClosed();
+        RunTests.Assert(closeSite.ShowWindowFalseCalls == 1,
+            "OnEditorClosed sends OnShowWindow(false) without NotifyChanged (got " + closeSite.ShowWindowFalseCalls + ")");
+        RunTests.Assert(closeSink.Closes == 1,
+            "OnEditorClosed sends SendOnClose without NotifyChanged (got " + closeSink.Closes + ")");
+
+        var wordObj = new DrawioOleObject();
+        var wordSite = new Site();
+        wordObj.SetClientSite(wordSite);
+        var wordSink = new Sink();
+        uint wordCookie;
+        RunTests.Assert(((IOleObject)wordObj).SetHostNames("Microsoft Word", "Document") == Native.S_OK,
+            "SetHostNames Word");
+        IntPtr wordSinkUnknown = Marshal.GetIUnknownForObject(wordSink);
+        RunTests.Assert(((IOleObject)wordObj).Advise(wordSink, out wordCookie) == Native.S_OK,
+            "Advise Word sink");
+        Marshal.Release(wordSinkUnknown);
+        wordObj.NotifyShowWindow(true);
+        wordObj.OnEditorClosed();
+        RunTests.Assert(wordSite.ShowWindowFalseCalls == 0,
+            "OnEditorClosed skips OnShowWindow(false) for Word");
+        RunTests.Assert(wordSink.Closes == 0, "OnEditorClosed skips SendOnClose for Word");
+        Console.WriteLine("  OK editor-close notifications distinguish Word vs non-Word containers");
+
         var obj = new DrawioOleObject();
         var site = new Site();
         obj.SetClientSite(site);

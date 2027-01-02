@@ -16,7 +16,7 @@
 
 ### 成功标准
 
-1. 新增 `DrawioOleServer.Tests.exe visual` 套件，覆盖 19 个细粒度 `.drawio` 夹具（18 个新特性夹具 + 现有 `fixtures/sample.drawio`），全部通过。
+1. 新增 `DrawioOleServer.Tests.exe visual` 套件，覆盖 20 个细粒度 `.drawio` 夹具（19 个新特性夹具 + 现有 `fixtures/sample.drawio`），全部通过。
 2. 自动判定使用可配置的双指标（像素差异率 + SSIM），每个夹具可单独配置阈值。
 3. 失败或每次运行时均输出 `out/visual-report/` 下的参考图、EMF 回放图、差异热力图、并排对比图和指标文本。
 4. `scripts/test-visual.ps1` 可单独运行；`scripts/acceptance.ps1` 将其纳入自动门禁。
@@ -59,7 +59,7 @@
 2. **`tests/VisualTests.cs`**（新文件）
    - `public static int Run()`：遍历用例清单，执行比较、写出产物、汇总 PASS/FAIL 数量并按失败数返回退出码。
    - 内部包含：
-     - 用例定义结构与 19 个用例配置；
+     - 用例定义结构与 20 个用例配置；
      - EMF 回放与参考 PNG 归一化；
      - 双指标计算（像素差异率、SSIM）与判定；
      - 差异图/并排图/指标/汇总报告生成。
@@ -149,7 +149,7 @@ EMF ── PlayEnhMetaFile 按 PNG 尺寸回放 ──► 位图 ─────
   - `SSIM >= MinSsim` 且
   - 没有转换/回放/导出错误。
 - 每个用例可在 `VisualTests.cs` 的用例表中集中覆盖 `PixelTolerance`、`MaxDiffRatio`、`MinSsim`；未配置使用全局默认值。
-- 全部 19 个用例必须通过；套件返回失败用例数，任一失败即退出码非零。
+- 全部 20 个用例必须通过；套件返回失败用例数，任一失败即退出码非零。
 
 ## 5. 阈值校准与负向验证
 
@@ -169,7 +169,7 @@ EMF ── PlayEnhMetaFile 按 PNG 尺寸回放 ──► 位图 ─────
    - 若某夹具目标元素占画面比例太小导致退化不触发门禁，调整夹具尺寸/字号/占比，而不是放宽阈值掩盖问题。
    - 若夹具暴露真实转换缺失，先修复实现；仅对不可消除的 Chromium/GDI+ 抗锯齿噪声使用容差，并在用例说明中注明。
 
-## 6. 夹具清单（19 个用例）
+## 6. 夹具清单（20 个用例）
 
 所有新夹具置于 `fixtures/visual/`，内容为 draw.io 可直接打开的 `.drawio` 文件。
 
@@ -188,6 +188,7 @@ EMF ── PlayEnhMetaFile 按 PNG 尺寸回放 ──► 位图 ─────
 | 线型线帽 | `fixtures/visual/stroke-styles.drawio` | 多种虚线模式、圆角/平头/方头线帽与连接 |
 | 拉丁字体 | `fixtures/visual/text-latin.drawio` | `Helvetica`/`Arial`/`Times New Roman`/`Courier New`/`Verdana` 等字体映射 |
 | 中文字体 | `fixtures/visual/text-cjk-fonts.drawio` | `Microsoft YaHei`、`SimSun`、`SimHei`、`KaiTi`、`FangSong`、`DengXian` |
+| 常见中文字体扩展 | `fixtures/visual/text-cjk-extended.drawio` | 微软雅黑 Light/UI/UI Light、微软正黑体及 Light/UI、新宋体、等线 Light、幼圆、隶书、华文宋体/楷体/仿宋/中宋/细黑/新魏/行楷/隶书/彩云/琥珀、方正舒体/姚体 |
 | 多行对齐 | `fixtures/visual/text-multiline-align.drawio` | 自动换行、多行文本、左右居中/顶底垂直对齐 |
 | 整格加粗 | `fixtures/visual/text-bold-whole.drawio` | 整格 `fontStyle=1`，拉丁/中文分别与常规字重并排对比 |
 | 富文本加粗 | `fixtures/visual/text-bold-rich.drawio` | `<b>`/`<strong>`/内联 `font-weight` 整段与局部加粗 |
@@ -250,7 +251,7 @@ out/visual-report/
 | --- | --- |
 | Chromium 与 GDI+ 字体抗锯齿/字宽差异导致误报 | 用 `PixelTolerance` 与 SSIM 双指标；阈值逐夹具按实测校准；必要时调整夹具字号/占比；不把抗锯齿噪声当作豁免掩盖真实差异 |
 | SVG.NET 对渐变/透明度/滤镜/图片等支持有限导致新夹具失败 | 按"本次修复到全部通过"原则先修预处理/转换；若属于 SVG.NET 明确不支持且无法在不破坏现有行为下补齐的能力，再按用户确认调整实现或方案，不静默放宽容差 |
-| 19 个夹具顺序启动 WebView2 较慢 | 单进程复用同一隐藏会话；300s 超时；不进 `all` 快速单测 |
+| 20 个夹具顺序启动 WebView2 较慢 | 单进程复用同一隐藏会话；300s 超时；不进 `all` 快速单测 |
 | 隐藏 WebView2 残留进程 | `PreviewRenderer.Shutdown` + `_test-run` watchdog + 仅按测试进程后代清理 |
 | 阈值过松导致门禁失效 | 基线校准 + 负向验证（字体映射、富文本加粗、自适应颜色等）确认相关夹具失败 |
 | 参考 PNG 与 EMF 尺寸/DPI 不一致 | 统一按参考 PNG 尺寸回放 EMF，两侧合成到白底；尺寸不一致直接失败 |

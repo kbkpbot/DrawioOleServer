@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 建立 `DrawioOleServer.Tests.exe visual` 视觉回归套件，自动对比 draw.io 导出 PNG 与同一 SVG 转换出的 EMF 回放图，覆盖 19 个细粒度夹具，输出差异报告并接入 `scripts\acceptance.ps1` 门禁。
+**Goal:** 建立 `DrawioOleServer.Tests.exe visual` 视觉回归套件，自动对比 draw.io 导出 PNG 与同一 SVG 转换出的 EMF 回放图，覆盖 20 个细粒度夹具，输出差异报告并接入 `scripts\acceptance.ps1` 门禁。
 
 **Architecture:** 复用隐藏 WebView2/draw.io 会话，对每个 `.drawio` 夹具一次导出官方 SVG 与 PNG；SVG 经 `SvgNetPreviewConverter` 转真矢量 EMF，再用 `PlayEnhMetaFile` 按参考 PNG 尺寸回放。`VisualTests.cs` 内部实现白底归一化、像素差异率 + SSIM 双指标和报告生成，不引入新依赖。独立的 PowerShell 包装脚本与 `_test-run.ps1` watchdog 负责超时和进程树清理。
 
@@ -1036,7 +1036,7 @@ Run:
 powershell -NoProfile -ExecutionPolicy Bypass -File E:\OLE\build.ps1 -Target Tests
 $env:DRAWIO_OLE_DIAG='1'; & E:\OLE\out\DrawioOleServer.Tests.exe visual; $code=$LASTEXITCODE; Remove-Item Env:DRAWIO_OLE_DIAG -ErrorAction SilentlyContinue; exit $code
 ```
-Expected: 19 个用例全部通过（默认容差下）。若文字/图片夹具失败，按 Task 3 Step 4 查看 `compare.png`/`diff.png` 并修复实现（例如字体映射、富文本 `<b>` 提升、HTML 实体/空白归一化、`<image>` 支持等），必要时在 `tests/PreviewTests.cs` 增加最小回归；修复到全绿后再提交。
+Expected: 20 个用例全部通过（默认容差下）。若文字/图片夹具失败，按 Task 3 Step 4 查看 `compare.png`/`diff.png` 并修复实现（例如字体映射、富文本 `<b>` 提升、HTML 实体/空白归一化、`<image>` 支持等），必要时在 `tests/PreviewTests.cs` 增加最小回归；修复到全绿后再提交。
 
 - [ ] **Step 4: 提交**
 
@@ -1044,7 +1044,7 @@ Expected: 19 个用例全部通过（默认容差下）。若文字/图片夹具
 git add fixtures/visual tests/VisualTests.cs src/DrawioOleServer/PreviewConverter.cs tests/PreviewTests.cs
 $msg = Join-Path $env:TEMP 'ole-commit-msg.txt'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-[IO.File]::WriteAllText($msg, "test: 添加文字与图片类视觉回归夹具`n`n- 新增拉丁/中文字体、多行对齐、整格加粗、富文本加粗、字号跨度、data URI 图片夹具`n- 注册至 19 个视觉用例并修复夹具暴露的差异`n", $utf8)
+[IO.File]::WriteAllText($msg, "test: 添加文字与图片类视觉回归夹具`n`n- 新增拉丁/中文字体、多行对齐、整格加粗、富文本加粗、字号跨度、data URI 图片夹具`n- 注册至 20 个视觉用例并修复夹具暴露的差异`n", $utf8)
 git -c i18n.commitEncoding=UTF-8 commit -F $msg
 Remove-Item $msg -Force -ErrorAction SilentlyContinue
 ```
@@ -1192,7 +1192,7 @@ Get-ChildItem E:\OLE\out\visual-report -Directory | ForEach-Object {
   "$id | $diff | $ssim"
 }
 ```
-Expected: 19 个目录均有 `metrics.txt` 且 `result: PASS`。把每个用例的实际 `diffRatio`（记作 `d`）和 `ssim`（记作 `s`）记录下来。
+Expected: 20 个目录均有 `metrics.txt` 且 `result: PASS`。把每个用例的实际 `diffRatio`（记作 `d`）和 `ssim`（记作 `s`）记录下来。
 
 - [ ] **Step 2: 按公式设置每个用例阈值**
 
@@ -1243,7 +1243,7 @@ Temporarily change the first line inside `RegisterLocalizedFonts()` lock from `i
 git add tests/VisualTests.cs
 $msg = Join-Path $env:TEMP 'ole-commit-msg.txt'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-[IO.File]::WriteAllText($msg, "test: 校准视觉回归阈值并完成负向验证`n`n- 根据实测 diffRatio/SSIM 为 19 个用例设置带余量阈值`n- 验证关闭富文本加粗、自适应颜色、字体别名时对应夹具会失败`n", $utf8)
+[IO.File]::WriteAllText($msg, "test: 校准视觉回归阈值并完成负向验证`n`n- 根据实测 diffRatio/SSIM 为 20 个用例设置带余量阈值`n- 验证关闭富文本加粗、自适应颜色、字体别名时对应夹具会失败`n", $utf8)
 git -c i18n.commitEncoding=UTF-8 commit -F $msg
 Remove-Item $msg -Force -ErrorAction SilentlyContinue
 ```
@@ -1266,7 +1266,7 @@ Remove-Item $msg -Force -ErrorAction SilentlyContinue
 在预览相关条目（`SVG.NET 中文字体别名与 fallback 防护` 条目之后）新增一条：
 
 ```markdown
-- **SVG vs EMF 视觉回归测试**：`DrawioOleServer.Tests.exe visual` 对 `fixtures/visual/*.drawio` 与 `fixtures/sample.drawio` 共 19 个夹具，使用隐藏 WebView2/draw.io 导出官方 PNG 参考与 SVG，再经 `SvgNetPreviewConverter` 转 EMF 并用 `PlayEnhMetaFile` 按参考 PNG 尺寸回放；以像素差异率（`PixelTolerance=32`）与 11×11 高斯 SSIM 双指标判定，阈值集中在 `tests/VisualTests.cs` 的 `Cases`。`scripts/test-visual.ps1` 是独立入口（纯 ASCII，含 300s watchdog 与测试进程树/WebView2 清理映射），`scripts/acceptance.ps1` 在构建后自动运行它作为门禁；报告输出到 `out/visual-report/`（`summary.txt`、每用例 `reference.png`/`emf.png`/`diff.png`/`compare.png`/`metrics.txt`），不纳入版本库。阈值调整需按实测基线留余量并用历史回归（字体别名、富文本加粗、自适应颜色）做负向验证。
+- **SVG vs EMF 视觉回归测试**：`DrawioOleServer.Tests.exe visual` 对 `fixtures/visual/*.drawio` 与 `fixtures/sample.drawio` 共 20 个夹具，使用隐藏 WebView2/draw.io 导出官方 PNG 参考与 SVG，再经 `SvgNetPreviewConverter` 转 EMF 并用 `PlayEnhMetaFile` 按参考 PNG 尺寸回放；以像素差异率（`PixelTolerance=32`）与 11×11 高斯 SSIM 双指标判定，阈值集中在 `tests/VisualTests.cs` 的 `Cases`。`scripts/test-visual.ps1` 是独立入口（纯 ASCII，含 300s watchdog 与测试进程树/WebView2 清理映射），`scripts/acceptance.ps1` 在构建后自动运行它作为门禁；报告输出到 `out/visual-report/`（`summary.txt`、每用例 `reference.png`/`emf.png`/`diff.png`/`compare.png`/`metrics.txt`），不纳入版本库。阈值调整需按实测基线留余量并用历史回归（字体别名、富文本加粗、自适应颜色）做负向验证。
 ```
 
 - [ ] **Step 2: 更新 `docs/AGENT-HANDOVER.md`**
@@ -1274,14 +1274,14 @@ Remove-Item $msg -Force -ErrorAction SilentlyContinue
 在 `### 3.4 预览与依赖` 的预览条目后新增：
 
 ```markdown
-- 视觉回归测试：`DrawioOleServer.Tests.exe visual`（`tests/VisualTests.cs`）与 `scripts\test-visual.ps1` 对比 draw.io 官方 PNG 与 EMF 回放图（白底归一化、像素差异率 + 11×11 高斯 SSIM，每用例阈值集中在 `Cases`）；19 个夹具在 `fixtures/visual/` + `fixtures/sample.drawio`；报告输出 `out\visual-report\`；`scripts\acceptance.ps1` 在构建后自动运行该门禁；`DrawioOleServer.Tests.exe all` 不包含 visual 套件。
+- 视觉回归测试：`DrawioOleServer.Tests.exe visual`（`tests/VisualTests.cs`）与 `scripts\test-visual.ps1` 对比 draw.io 官方 PNG 与 EMF 回放图（白底归一化、像素差异率 + 11×11 高斯 SSIM，每用例阈值集中在 `Cases`）；20 个夹具在 `fixtures/visual/` + `fixtures/sample.drawio`；报告输出 `out\visual-report\`；`scripts\acceptance.ps1` 在构建后自动运行该门禁；`DrawioOleServer.Tests.exe all` 不包含 visual 套件。
 ```
 
 - [ ] **Step 3: 更新 `docs/acceptance-notes.md`**
 
 在文件顶部添加 `## 2027-01-02 SVG vs EMF 视觉回归门禁` 小节，内容必须包含：
-- 套件入口、19 个用例、默认/校准阈值说明及报告目录；
-- 实跑 `scripts\test-visual.ps1` 结果（`RESULT: PASS`，19 个 PASS）；
+- 套件入口、20 个用例、默认/校准阈值说明及报告目录；
+- 实跑 `scripts\test-visual.ps1` 结果（`RESULT: PASS`，20 个 PASS）；
 - 负向验证 A/B/C 的失败用例名与结果；
 - `DrawioOleServer.Tests.exe all` 通过的验证记录；
 - 明确未运行完整 `scripts\acceptance.ps1`（除非后续执行者单独请求）。
@@ -1305,7 +1305,7 @@ Expected: `test-visual.ps1` 退出码 0，`all` 输出 `ALL PASS`；`git status`
 git add docs/HANDOVER.md docs/AGENT-HANDOVER.md docs/acceptance-notes.md
 $msg = Join-Path $env:TEMP 'ole-commit-msg.txt'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-[IO.File]::WriteAllText($msg, "docs: 记录 SVG/EMF 视觉回归测试与验收结果`n`n- 更新交接文档运行方式、报告路径与阈值维护说明`n- 在验收记录中补充 19 个视觉用例及负向验证结果`n", $utf8)
+[IO.File]::WriteAllText($msg, "docs: 记录 SVG/EMF 视觉回归测试与验收结果`n`n- 更新交接文档运行方式、报告路径与阈值维护说明`n- 在验收记录中补充 20 个视觉用例及负向验证结果`n", $utf8)
 git -c i18n.commitEncoding=UTF-8 commit -F $msg
 Remove-Item $msg -Force -ErrorAction SilentlyContinue
 ```
@@ -1314,7 +1314,7 @@ Remove-Item $msg -Force -ErrorAction SilentlyContinue
 
 ## 计划自检记录
 
-- **Spec coverage**：成对导出（Task 1）、比较引擎/双指标/报告（Task 2）、18 个新夹具 + sample（Task 3~5）、脚本/acceptance/进程清理（Task 6）、阈值校准与负向验证（Task 7）、文档与最终验证（Task 8）均覆盖设计文档第 1~11 节。
+- **Spec coverage**：成对导出（Task 1）、比较引擎/双指标/报告（Task 2）、19 个新夹具 + sample（Task 3~5）、脚本/acceptance/进程清理（Task 6）、阈值校准与负向验证（Task 7）、文档与最终验证（Task 8）均覆盖设计文档第 1~11 节。
 - **Placeholder scan**：所有代码步骤均有可执行代码/命令；夹具步骤给出实际 cell 定义与展开规则，没有 TBD/TODO。
 - **Type consistency**：`VisualCase` 字段 `Id/Name/File/Description/PixelTolerance/MaxDiffRatio/MinSsim`、`RunCase(VisualCase,string,string,out string)`、`CompareBitmaps(Bitmap,Bitmap,double,out Bitmap)`、`RenderSvgAndPng(string,int,out string,out byte[])` 在 Task 1~8 中保持一致。
 - **Review Focus**：已把透明合成、尺寸不一致、连续加载串数据、抗锯齿容差、缺失夹具/失败不中断的断言放入 Task 1/2 自检步骤。

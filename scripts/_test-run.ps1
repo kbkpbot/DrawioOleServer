@@ -50,6 +50,24 @@ function Stop-ProcessTree([int]$ProcessId) {
   Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
 }
 
+function Stop-OleTestHosts([string]$root) {
+  $servers = @(Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { (-not $root) -or ($_.ExecutablePath -like "$root\out\*") -or ($_.CommandLine -like "*$root\out\*") })
+  foreach ($s in $servers) {
+    Stop-ProcessTree -ProcessId $s.ProcessId
+  }
+  Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -like '*drawio-ole-server-wv2-*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Get-ChildItem (Join-Path $env:TEMP 'drawio-ole-server-wv2-*') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+    $pidText = $_.Name -replace '^drawio-ole-server-wv2-',''
+    $pidVal = 0
+    if ([int]::TryParse($pidText, [ref]$pidVal) -and -not (Get-Process -Id $pidVal -ErrorAction SilentlyContinue)) {
+      Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
 function Invoke-TestSuite([string[]]$exeArgs, [int]$timeoutSec = 180) {
   $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
   $exe = Join-Path $root 'out\DrawioOleServer.Tests.exe'

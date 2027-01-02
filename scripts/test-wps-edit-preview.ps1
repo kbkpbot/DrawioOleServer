@@ -47,6 +47,9 @@ public class WpsEditProbe {
 function Stop-StaleWps {
   Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe' OR Name='wpp.exe' OR Name='wps.exe' OR Name='ksolaunch.exe'" |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -like '*drawio-ole-server-wv2-*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 function Get-ZipEntryBytesLocal([string]$path, [string]$pattern) {
   $z = [IO.Compression.ZipFile]::OpenRead($path)
@@ -58,7 +61,7 @@ function Get-ZipEntryBytesLocal([string]$path, [string]$pattern) {
     return ,$ms.ToArray()
   } finally { $z.Dispose() }
 }
-$watchdog = New-Object System.Threading.Timer({ param($s) Stop-StaleWps; Stop-Process -Id $PID -Force }, $null, 60000, [Threading.Timeout]::Infinite)
+$watchdog = New-Object System.Threading.Timer({ param($s) Stop-StaleWps; Stop-Process -Id $PID -Force }, $null, 120000, [Threading.Timeout]::Infinite)
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $fixture = Join-Path $root 'fixtures\sample.drawio'
 if (-not (Test-Path $fixture)) {
@@ -120,6 +123,40 @@ try {
   $tail = $segment.Substring($idx)
   if ($tail -notmatch 'IOleObject\.Unadvise' -and $tail -notmatch 'IDataObject\.DUnadvise') {
     throw 'WPS did not leave editing state (no Unadvise after SendOnClose)'
+  }
+  # Close without save/discard (no NotifyChanged path): OnEditorClosed must still send
+  # OnShowWindow(false) before SendOnClose so WPS does not keep the grey editing placeholder.
+  Start-Sleep -Milliseconds 500
+  $logMark2 = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
+  $shape.OLEFormat.Activate()
+  $eh2 = [IntPtr]::Zero
+  for ($i = 0; $i -lt 60 -and $eh2 -eq [IntPtr]::Zero; $i++) {
+    Start-Sleep -Milliseconds 250
+    $eh2 = [WpsEditProbe]::Find('DrawioOleEditor')
+  }
+  if ($eh2 -eq [IntPtr]::Zero) { throw 'WPS editor did not reopen' }
+  for ($k = 0; $k -lt 12 -and -not [WpsEditProbe]::Focus($eh2); $k++) { Start-Sleep -Milliseconds 200 }
+  Start-Sleep -Seconds 3
+  [System.Windows.Forms.SendKeys]::SendWait('%{F4}')
+  for ($i = 0; $i -lt 40 -and [WpsEditProbe]::Find('DrawioOleEditor') -ne [IntPtr]::Zero; $i++) {
+    Start-Sleep -Milliseconds 250
+  }
+  if ([WpsEditProbe]::Find('DrawioOleEditor') -ne [IntPtr]::Zero) { throw 'WPS editor did not close after Alt+F4' }
+  Start-Sleep -Milliseconds 2500
+  $fs2 = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+  try {
+    [void]$fs2.Seek($logMark2, [IO.SeekOrigin]::Begin)
+    $ms2 = New-Object IO.MemoryStream
+    $fs2.CopyTo($ms2)
+    $segment2 = [Text.Encoding]::UTF8.GetString($ms2.ToArray())
+  } finally { $fs2.Dispose() }
+  if ($segment2 -match 'EDITOR SAVED') { throw 'Unexpected save during close-without-save check' }
+  if ($segment2 -notmatch 'OnShowWindow\(False\)') { throw 'Closing WPS editor without save did not send OnShowWindow(false)' }
+  $idx2 = $segment2.IndexOf('OnEditorClosed: SendOnClose')
+  if ($idx2 -lt 0) { throw 'Closing WPS editor without save did not send SendOnClose' }
+  $tail2 = $segment2.Substring($idx2)
+  if ($tail2 -notmatch 'IOleObject\.Unadvise' -and $tail2 -notmatch 'IDataObject\.DUnadvise') {
+    throw 'WPS did not leave editing state on close without save (no Unadvise after SendOnClose)'
   }
   $pres.SaveAs($out, 24)
   try { $pres.Close() } catch { }

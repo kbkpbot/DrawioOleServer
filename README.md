@@ -31,7 +31,7 @@ An out-of-process Windows OLE local server that embeds draw.io diagrams into Wor
 
 ## Install from the release ZIP (recommended)
 
-Download `DrawioOleServer-v1.3.3-win-x64.zip` from [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.3.3), extract it, then run:
+Download `DrawioOleServer-v1.3.4-win-x64.zip` from [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.3.4), extract it, then run:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
@@ -64,7 +64,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-registry.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 ```
 
-To create a release ZIP locally: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.3`.
+To create a release ZIP locally: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.4`.
 
 `register.ps1` backs up the existing `.drawio` file association before registering and restores it exactly on uninstall.
 

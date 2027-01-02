@@ -303,6 +303,9 @@ namespace DrawioOleServer
         {
             if (EditorWindow.IsOpen(this)) return;
             if (IsWordContainer()) return;
+            // Some close paths (discard/unchanged/export failure) never reach NotifyChanged;
+            // hide the object here so WPS leaves its active placeholder and redraws the preview.
+            HideIfShown();
             Program.LogWrite("OnEditorClosed: SendOnClose #" + GetHashCode());
             try { m_oleAdviseHolder.SendOnClose(); }
             catch (Exception ex) { Program.LogWrite("OnEditorClosed SendOnClose failed: " + ex.Message); }

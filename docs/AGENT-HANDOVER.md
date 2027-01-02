@@ -2,7 +2,7 @@
 
 > 面向接手本项目的智能体。目标是先建立正确的操作边界，再动手改代码。
 > 详细技术原理、踩坑史与决策依据见 `docs/HANDOVER.md`；需求权威来源见 `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md`。
-> 最后更新：2027-01-02（Word 连续两次双击激活保存回流修复、COM 接口参数审核、脚本/安装/清理修正）。
+> 最后更新：2027-01-02（v1.3.4：WPS 编辑退出预览修复、字体映射/回退与富文本加粗修复、20 个用例的 SVG/EMF 视觉回归测试与 acceptance 门禁）。
 
 ## 1. 一分钟概览
 
@@ -10,9 +10,9 @@
 
 当前仓库状态：
 
-- 分支 `main`，`origin = git@github.com:kbkpbot/DrawioOleServer.git`；已发布 GitHub Release `v1.3.3`（含 `DrawioOleServer-v1.3.3-win-x64.zip`），后续修复持续推送至 `main`。
-- 最近提交：`41790b8`（修复 Word 连续两次双击激活保存写回为空）、`a79bbcb`（支持 Word 右键 Open 发送的注册表自定义动词 1）、`64094cf`（自定义 in-process OLE handler 实验，默认不启用）；更早包括 `2ced28c`（恢复 Word 由文件创建双击激活的 diagram XML）、`478d3d6`（规避 Word COM SaveAs2 挂起）等。
-- `.gitignore` 忽略 `vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`*.docx`、`*.vsdx`、`.workbuddy/`；仅 `fixtures/word-reactivate.docx` 与 `fixtures/*.drawio`（`fixtures/sample.drawio`、`fixtures/drawio-export.svg`）作为测试夹具跟踪。
+- 分支 `main`，`origin = git@github.com:kbkpbot/DrawioOleServer.git`；已发布 GitHub Release `v1.3.4`（含 `DrawioOleServer-v1.3.4-win-x64.zip`），后续修复持续推送至 `main`。
+- 最近提交：v1.3.4 包含 `e70b421`（WPS 编辑保存退出后预览灰显/停留编辑态修复）、`525744b`（字体映射与 fallback 修复，避免 Helvetica/CJK 回落）、`f6d8eba`（保留 draw.io 富文本加粗并保留空格）、`e90eede`（常见中文字体视觉回归用例）；更早包括 `41790b8`（Word 连续两次双击激活保存写回为空）、`a79bbcb`（Word 右键 Open 自定义动词 1）等。
+- `.gitignore` 忽略 `vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`*.docx`、`*.vsdx`、`.workbuddy/`；测试夹具跟踪 `fixtures/word-reactivate.docx`、`fixtures/sample.drawio`、`fixtures/visual/*.drawio`（19 个视觉夹具）与 `fixtures/drawio-export.svg`。
 - **验证边界（2027-01-02）**：9 个单元测试套件 `ALL PASS`（`ComContract`、`ComBoundaryTests`、`BoundaryTests`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`EditPropagationTests`，`DRAWIO_OLE_DIAG=1` 约 10 秒）；`scripts/acceptance.ps1` 全量回归 `ACCEPTANCE PASS`（455 秒，含 PowerPoint/WPS/Excel 集成、关闭重开、点 X 是/否/取消、编辑传播、离线流量实证、Word 连续两次双击保存、WPS 编辑退出状态与预览刷新、WPS 表格/文字、无服务器查看，详见 `docs/acceptance-notes.md`）。
 - **WebView2 GPU 沙箱**：`EditorWindow.SharedEnvironment` 现在固定追加 `--disable-gpu-sandbox`。部分 Win10 + 显卡驱动组合下 GPU 进程的沙箱启动被系统拒绝（`0xC0000022`），Chromium 重试 9 次后 `FATAL: GPU process isn't usable` 并主动 `int 3`，表现为**编辑器窗口一片空白**且隐藏预览 WebView 15 秒超时。排查时可用环境变量 `DRAWIO_OLE_BROWSER_ARGS` 覆盖全部附加参数（如 `--no-sandbox` 对照），`DRAWIO_OLE_DIAG=1` + `DRAWIO_OLE_BROWSER_ARGS="--enable-logging --v=1"` 会在 `%TEMP%\drawio-ole-server-wv2-<pid>\EBWebView\chrome_debug.log` 留下浏览器日志。
 
@@ -32,12 +32,12 @@
 - `.drawio` 的 `PersistentHandler` + `PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}` 让 Office/WPS「由文件创建」走 `IPersistFile`。
 - `MiscStatus\1 = 655376`（按 `oleidl.h`：`OLEMISC_SETCLIENTSITEFIRST 0x20000 | OLEMISC_IGNOREACTIVATEWHENVISIBLE 0x80000 | OLEMISC_CANTLINKINSIDE 0x10`）**不得包含 `OLEMISC_RECOMPOSEONRESIZE (0x1)`**：Word 见此位会锁定 OLE 预览尺寸、忽略 `InlineShape.Width/Height` 缩放；`GetMiscStatus` 与注册表必须一致，`scripts/test-word-resize.ps1` 为回归。`Insertable` 是注册表键，不存在 `OLEMISC_INSERTABLE`。
 - 自定义 in-process handler（`src/OleHandler/DrawioOleHandler.cpp`）为实验特性，默认不启用（`InprocHandler32=ole32.dll`）：启用会令 WPS 插入超时，勿默认打开 `register.ps1 -UseCustomHandler`；重新注册默认分支会清理 `CLSID\$oleHandler` 残留键，诊断日志仅在设置 `DRAWIO_OLE_HANDLER_LOG=1` 时写入 `%TEMP%\drawio-ole-handler.log`。
-- Word「由文件创建」双击编辑保存回流已修复（`41790b8`）：编辑窗口关闭后不再发送 `OnShowWindow(false)`/`SendOnClose`，连续两次双击编辑均能把 XML 写回 `word/embeddings/oleObject1.bin`，见 `scripts/test-word-reactivate.ps1`。`RememberWordData`/`RestoreWordActivationData` 仍用于为 Word COM 路径下未调用 `IPersistStorage::Load` 的激活实例恢复显示 XML；`scripts/test-word-file-insert.ps1`（`AddOLEObject('DrawioOle.Document', file, $false)` 诊断）仍失败，不纳入验收。
+- Word「由文件创建」双击编辑保存回流已修复（`41790b8`）：**Word 容器**（`IsWordContainer()`，按 `SetHostNames` 应用名含 `Word` 判断）在编辑窗口关闭后不发送 `OnShowWindow(false)`/`SendOnClose`，连续两次双击编辑均能把 XML 写回 `word/embeddings/oleObject1.bin`，见 `scripts/test-word-reactivate.ps1`；非 Word 容器仍按 MSDN/下面条目发送这两项通知。`RememberWordData`/`RestoreWordActivationData` 仍用于为 Word COM 路径下未调用 `IPersistStorage::Load` 的激活实例恢复显示 XML；`scripts/test-word-file-insert.ps1`（`AddOLEObject('DrawioOle.Document', file, $false)` 诊断）仍失败，不纳入验收。
 - Word COM 自动化不要用 `$sh.OLEFormat.Activate()`（wdOLEVerbPrimary 使 Word 进入就地激活态，`SaveAs2` 会间歇死锁）；改用 `DoVerb(-2)`（wdOLEVerbOpen）、`Options.SaveInterval = 0`、显式 `[string]` 路径，且保存退出后不要调用 `DoVerb(-3)`（会导致 0 字节 oleObject1.bin）。见 `scripts/test-word-edit.ps1`。
 - 隐藏预览 WebView2 在 DPI 感知下 `view.scale` 可能为 0.01，draw.io 33.x `getSvg()` 会以 `F=1/scale=100` 导出并丢弃细线/曲线/虚线；`EmbedBridge.ExportSvg` 必须先调用 `window.__oleSetPreviewScale(1)` 重置视图缩放。
 - draw.io 33.x 导出 SVG 带 `light-dark(rgb(...), rgb(...))` 与 `var(--ge-adaptive-fg, ...)`；SVG.NET 3.4.8（最新稳定版）不识别这些值会把浅色填充渲染为黑色，必须经 `SvgNetPreviewConverter.NormalizeAdaptiveColors` 归一化为浅色模式后再交给 Svg.NET。
 - 官方接口契约红线（详见 `docs/com-interface-audit.md`）：`GetClipboardData` 输出 `IDataObject*` 而非 `IUnknown*`；`IPersistStorage::Save` 后进入 NoScribble，必须 `SaveCompleted` 才回到 Normal（`SaveStorageNow` 只在 Normal 写）；`IPersistFile::GetCurFile` 无文件时返回 `S_FALSE` + `"*.drawio"`；窗口化 `IViewObject::Draw` 拒绝 NULL bounds/DC；`Unfreeze` 返回 `OLE_E_NOCONNECTION`；`IEnum*::Next` 校验 `rgelt`/`pceltFetched` 空指针。`IDataObject::DAdvise` 必须接受通配符建议与高位 `advf` 标志，勿收紧校验。
-- Word 编辑保存回流依赖 `DrawioOleObject.SetStorage`/`SaveStorageNow`：`InitNew`/`Load`/`SaveCompleted` 保存容器 `IStorage`，`ApplyEditorResult` 先 `OleStorage.SaveTo(m_stg, m_data)` 提交再调 `IOleClientSite::SaveObject()`；否则 Word 只回call `SaveCompleted(NULL)` 而不执行 `IPersistStorage::Save`，产生 0 字节 `oleObject1.bin` 与「无法撤消」弹窗。**编辑窗口关闭（保存并退出）后的通知按容器区分（`IsWordContainer()`）**：对 Word 不要发送 `OnShowWindow(false)` 或 `SendOnClose`，否则 Word 会在下一次双击激活前调用 `HandsOffStorage` + `SaveCompleted(NULL)` 走重载路径，随后 `SaveObject` 只回 `SaveCompleted(NULL)`，文档保存把 `oleObject*.bin` 写成 0 字节；对非 Word 容器（WPS/PowerPoint/Excel 等）`NotifyChanged` 末尾由 `HideIfShown()` 发送 `OnShowWindow(false)`，随后 `OnEditorClosed()` 发送 `SendOnClose`，否则 WPS 返回后仍处于编辑占位状态（预览显示灰色）且不调用 Unadvise。回归脚本：`scripts/test-word-reactivate.ps1`（Word 连续两次双击，不发送这两项）、`scripts/test-wps-edit-preview.ps1`（WPS 编辑保存退出后必须发送并使 WPS Unadvise）。
+- Word 编辑保存回流依赖 `DrawioOleObject.SetStorage`/`SaveStorageNow`：`InitNew`/`Load`/`SaveCompleted` 保存容器 `IStorage`，`ApplyEditorResult` 先 `OleStorage.SaveTo(m_stg, m_data)` 提交再调 `IOleClientSite::SaveObject()`；否则 Word 只回call `SaveCompleted(NULL)` 而不执行 `IPersistStorage::Save`，产生 0 字节 `oleObject1.bin` 与「无法撤消」弹窗。**编辑窗口关闭（保存并退出）后的通知按容器区分（`IsWordContainer()`）**：对 Word 不要发送 `OnShowWindow(false)` 或 `SendOnClose`，否则 Word 会在下一次双击激活前调用 `HandsOffStorage` + `SaveCompleted(NULL)` 走重载路径，随后 `SaveObject` 只回 `SaveCompleted(NULL)`，文档保存把 `oleObject*.bin` 写成 0 字节；对非 Word 容器（WPS/PowerPoint/Excel 等）`NotifyChanged` 末尾由 `HideIfShown()` 发送 `OnShowWindow(false)`，且 `OnEditorClosed()` 在未经过 `NotifyChanged` 的关闭路径（放弃/未修改/导出失败）也会先 `HideIfShown()` 再发送 `SendOnClose`，否则 WPS 返回后仍处于编辑占位状态（预览显示灰色）且不调用 Unadvise。回归脚本：`scripts/test-word-reactivate.ps1`（Word 连续两次双击，不发送这两项）、`scripts/test-wps-edit-preview.ps1`（WPS 演示编辑保存退出与无保存关闭两条路径，必须发送并使 WPS Unadvise）。
 - 要让对象出现在 Office「插入 → 对象 → 新建」列表：① 必须 **HKLM 机器级注册**（`install.ps1 -Machine`，可用 `-Dest` 指定任意盘符）；② 必须在 **ProgID 直接子项** `DrawioOle.Document` 下注册 `Insertable`、`DocObject=0`、`protocol\StdFileEditing\server`/`verb\0`；仅写 CLSID 子项不会出现在列表（MSDN `OleUIInsertObject` / `Protocol\StdFileEditing`）。`register.ps1` 接受 `-ExePath`，`install.ps1` 传入实际安装路径。
 - **COM 路径解析与缓存**：HKCU 每用户注册存在时优先于 HKLM（`HKCR` 合并视图，实测 10:22：HKCU 指向 `%LOCALAPPDATA%`、HKLM 指向 `Program Files` 时，实际激活启动 `%LOCALAPPDATA%` 副本）；HKCU 键缺失时回退到 HKLM 的 `C:\Program Files\DrawioOleServer\DrawioOleServer.exe`。但 rpcss 会缓存 CLSID→`LocalServer32` 路径：改写注册表后可能仍启动旧路径，删除 HKCU 的 CLSID 键或重启（等待缓存失效）才会重新解析；这正是之前「注册改了却仍启动 `out\DrawioOleServer.exe`」的原因。因此更新代码后应把 `out`、`%LOCALAPPDATA%` 与 `Program Files` 三处副本保持同一构建（`install.ps1` 更新 HKCU，管理员 `install.ps1 -Machine` 更新 HKLM；每用户安装检测到 HKLM 会打印警告）。
 - 写注册表默认值必须用 `[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(...).SetValue('', ...)`；`Set-ItemProperty -Name '(default)'` 在新键上静默失败。
@@ -119,7 +119,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine [-Dest D:\Apps\DrawioOleServer]
 
 # 生成本地 ZIP 发行包
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.3
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.4
 ```
 
 构建环境：Windows、VS 2022（任意版本，由 `vswhere` 自动发现 Roslyn `csc.exe`）、.NET Framework 4.7.2+ 引用程序集、Python 3（解包 `app.asar`）、draw.io Desktop、WebView2 Evergreen Runtime。

@@ -231,15 +231,15 @@
 
 ## 2027-01-02 WPS 编辑保存退出后预览灰色/仍处编辑态修复
 
-- **现象**：WPS（演示 `KWPP`，文字 `KWPS` 同样路径）中「由文件创建」插入 `.drawio`（`DrawioOle.Document`）对象，双击激活编辑器修改图形后 `Ctrl+S`「保存并退出」；返回 WPS 后幻灯片/文档中的对象显示为**灰色斜纹占位框并带虚线边框**，看起来仍处于编辑状态；直到 WPS 之后自行调用 `DoVerb(-3)`/`Close` 才恢复。
+- **现象**：WPS 演示（`KWPP`，已验证编辑退出路径；WPS 文字 `KWPS` 仅由既有脚本验证插入/保存，未单独断言编辑退出预览）中「由文件创建」插入 `.drawio`（`DrawioOle.Document`）对象，双击激活编辑器修改图形后 `Ctrl+S`「保存并退出」；返回 WPS 后幻灯片中的对象显示为**灰色斜纹占位框并带虚线边框**，看起来仍处于编辑状态；直到 WPS 之后自行调用 `DoVerb(-3)`/`Close` 才恢复。
 - **复现与证据**：诊断脚本 `diag-wps-edit.ps1`（`KWPP.Application`，insert → `OLEFormat.Activate()` → 编辑器 `Ctrl+A` + 右移 5 次 → `Ctrl+S`）：
   - 修复前服务端日志在 `WM_DESTROY` 后只有 `NotifyChanged`（`SendOnDataChange` → `SaveObject` → `SendOnSave` → `RequestNewObjectLayout` → `ForceRefreshPreview`），**没有 `OnShowWindow(False)` 或 `OnEditorClosed: SendOnClose`**；WPS 自身也未调用 `Unadvise`/`DUnadvise`，预览保持灰色占位。截图 `%TEMP%\diag-wps-edit-KWPP.png`（修复前灰色斜纹，修复后白色正常预览）。
   - 只在非 Word 分支补回 `OnShowWindow(false)` 时 WPS 仍为灰色；再补 `SendOnClose` 后 WPS 立即调用 `IDataObject.DUnadvise`×2 + `IOleObject.Unadvise`，预览恢复为更新后的矢量图，保存的 pptx 中 `oleObject1.bin` 含编辑后的 XML。
 - **根因**：`41790b8` 为修复 Word 二次激活写回为空，全局移除了编辑窗口关闭后的 `OnShowWindow(false)` 与 `SendOnClose`。Word 必须跳过这两项以避免重载预操作，但 WPS 依赖它们退出 `OLEFormat` 编辑/激活占位状态并重绘缓存预览；PowerPoint/Excel 等不受影响但也按标准协议接收。
 - **修复**：`OleObject.IsWordContainer()` 按 `SetHostNames` 的容器应用名（`app=Microsoft Word`）区分：
   - Word：不发送 `OnShowWindow(false)`/`SendOnClose`（保持 `41790b8` 修复，`test-word-reactivate.ps1` 通过）。
-  - 非 Word（WPS/PowerPoint/Excel 等）：`NotifyChanged` 末尾 `HideIfShown()` 发送 `OnShowWindow(false)`；`EditorWindow.WM_DESTROY` 的异步 `PostSta` 在 `ForceRefreshPreview()` 后调用 `OnEditorClosed()`，通过 `m_oleAdviseHolder.SendOnClose()` 通知容器；容器主动 `IOleObject::Close` 时仍按原逻辑 `HideIfShown()` + `MarkClosed()`。
-- **回归测试**：新增 `scripts/test-wps-edit-preview.ps1`（纯 ASCII，60 秒 watchdog）并纳入 `scripts/acceptance.ps1`：WPS 演示插入了 `fixtures/sample.drawio`，激活编辑、移动图形并保存退出；断言服务端日志包含 `EDITOR SAVED`、`SaveStorageNow: wrote`、`OnShowWindow(False)`、`OnEditorClosed: SendOnClose`，且 `SendOnClose` 之后 WPS 调用了 `IOleObject.Unadvise`/`IDataObject.DUnadvise`；保存 pptx 后断言 `ppt/embeddings/oleObject*.bin`（>1000 B）、`ppt/media/image*.emf`（>100 B）与内嵌 XML 存在。
+  - 非 Word（WPS/PowerPoint/Excel 等）：`NotifyChanged` 末尾 `HideIfShown()` 发送 `OnShowWindow(false)`；`EditorWindow.WM_DESTROY` 的异步 `PostSta` 在 `ForceRefreshPreview()` 后调用 `OnEditorClosed()`，该函数在发送 `m_oleAdviseHolder.SendOnClose()` 前再次 `HideIfShown()`（覆盖无保存关闭、未修改关闭或预览导出失败而未走 `NotifyChanged` 的路径）；容器主动 `IOleObject::Close` 时仍按原逻辑 `HideIfShown()` + `MarkClosed()`。
+- **回归测试**：新增 `scripts/test-wps-edit-preview.ps1`（纯 ASCII，120 秒 watchdog）并纳入 `scripts/acceptance.ps1`：WPS 演示插入了 `fixtures/sample.drawio`，① 激活编辑、移动图形并保存退出；断言服务端日志包含 `EDITOR SAVED`、`SaveStorageNow: wrote`、`OnShowWindow(False)`、`OnEditorClosed: SendOnClose`，且 `SendOnClose` 之后 WPS 调用了 `IOleObject.Unadvise`/`IDataObject.DUnadvise`；保存 pptx 后断言 `ppt/embeddings/oleObject*.bin`（>1000 B）、`ppt/media/image*.emf`（>100 B）与内嵌 XML 存在；② 再次激活后直接 Alt+F4 无保存关闭，断言日志无 `EDITOR SAVED`、仍出现 `OnShowWindow(False)` 与 `OnEditorClosed: SendOnClose` 且 WPS 调用 Unadvise；`EditPropagationTests` 另加 `OnEditorClosed` 在无 `NotifyChanged` 时对非 Word 发送 `OnShowWindow(false)`/`SendOnClose`、对 Word 跳过这两项的断言。
 - **验证**：全量 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（455 秒，含新增 `test-wps-edit-preview.ps1`、`test-word-reactivate.ps1`、PowerPoint/WPS/Excel 集成、离线流量、无服务器查看）；定向 `test-word-edit`、`test-word-reactivate`、`test-word-resize`、`test-reopen-editor*`、`test-close-editor-wps`、`test-editor-edit-propagation` 通过；`DrawioOleServer.Tests.exe all`（`DRAWIO_OLE_DIAG=1`）9 套件 `ALL PASS`。
 
 ## 2027-01-02 富文本加粗在预览中丢失修复

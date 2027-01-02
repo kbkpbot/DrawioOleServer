@@ -145,9 +145,9 @@ namespace DrawioOleServer
                     foreach (string name in new[] { "Georgia", "Garamond", "Book Antiqua",
                         "Palatino Linotype", "Liberation Serif" })
                         if (!installed.Contains(name)) AddAlias(aliases, name, serif);
-                string mono = courierNew ?? "Courier New";
-                foreach (string name in new[] { "Liberation Mono", "Lucida Console" })
-                    if (!installed.Contains(name)) AddAlias(aliases, name, mono);
+                if (!string.IsNullOrEmpty(courierNew))
+                    foreach (string name in new[] { "Liberation Mono", "Lucida Console" })
+                        if (!installed.Contains(name)) AddAlias(aliases, name, courierNew);
             }
         }
 

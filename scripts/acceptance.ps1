@@ -22,6 +22,7 @@ function Kill-StaleStepProcesses {
   Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" |
     Where-Object { $_.ExecutablePath -like "$root\out\*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Stop-OleTestHosts $root
   Get-Process POWERPNT, wpp, wps, et -ErrorAction SilentlyContinue |
     Where-Object { $_.Id -and $_.MainWindowTitle -eq '' } |
     ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
@@ -57,6 +58,7 @@ function Run-Step([string]$rel) {
       Start-Sleep -Seconds 2
       continue
     }
+    Kill-StaleStepProcesses
     throw "FAIL $rel (exit $code)"
   }
 }
@@ -103,6 +105,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'FAIL re-register' }
   Write-Host 'ACCEPTANCE PASS'
 } finally {
+  Kill-StaleStepProcesses
   # Restore the registration state that existed before acceptance ran.
   if (-not $wasRegistered) {
     if (Test-Path $clsidKey) { & (Join-Path $root 'scripts\register.ps1') -Unregister }
