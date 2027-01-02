@@ -52,7 +52,7 @@ function Run-Step([string]$rel) {
     if ($out) { $out -split "`n" | ForEach-Object { Write-Host $_ } }
     $code = if ($timedOut) { 124 } else { $p.ExitCode }
     $p.Dispose()
-    if ($code -eq 0) { return }
+    if ($code -eq 0) { Kill-StaleStepProcesses; return }
     if ($attempt -lt 3 -and (($timedOut) -or ($out -match $transientCom))) {
       Write-Host "RETRY $rel (attempt $($attempt + 1)) after transient Office/WPS error"
       Start-Sleep -Seconds 2

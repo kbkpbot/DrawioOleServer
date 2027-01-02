@@ -8,6 +8,7 @@ function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
   }
 }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $root 'scripts\_test-run.ps1')
 . (Join-Path $root 'scripts\_sample.ps1')
 if (-not (Test-Path 'HKCU:\Software\Classes\KWPP.Application')) {
   Write-Host 'SKIP WPS test (KWPP.Application not registered)'
@@ -26,7 +27,10 @@ try {
   if ($progId -ne 'DrawioOle.Document') { throw "WPS inserted ProgID=$progId instead of DrawioOle.Document" }
   $pres.SaveAs($out, 24)
   $pres.Close()
-} finally { $wpp.Quit() }
+} finally {
+  try { $wpp.Quit() } catch { }
+  Stop-OleTestHosts
+}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $z = [IO.Compression.ZipFile]::OpenRead($out)
 $emf = $z.Entries | Where-Object { $_.FullName -like 'ppt/media/image*.emf' } | Select-Object -First 1

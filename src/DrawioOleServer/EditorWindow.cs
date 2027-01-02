@@ -198,6 +198,7 @@ namespace DrawioOleServer
 
         bool m_closePromptPending;
         bool m_forceClose;
+        bool m_ownerClosedNotified;
         System.Threading.Timer m_closeQueryTimer;
 
         EditorWindow(DrawioOleObject owner, IntPtr ownerHwnd) { m_owner = owner; m_ownerHwnd = ownerHwnd; }
@@ -206,6 +207,21 @@ namespace DrawioOleServer
         {
             m_forceClose = true;
             Native.PostMessage(hWnd, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        void NotifyOwnerClosed()
+        {
+            if (m_ownerClosedNotified) return;
+            m_ownerClosedNotified = true;
+            lock (s_windows)
+            {
+                EditorWindow cur;
+                if (s_windows.TryGetValue(m_owner, out cur) && cur == this) s_windows.Remove(m_owner);
+            }
+            try { m_owner.ForceRefreshPreview(); }
+            catch (Exception ex) { Program.LogWrite("ForceRefreshPreview failed: " + ex.Message); }
+            try { m_owner.OnEditorClosed(); }
+            catch (Exception ex) { Program.LogWrite("OnEditorClosed failed: " + ex.Message); }
         }
 
         void DetachResources()
@@ -433,10 +449,20 @@ namespace DrawioOleServer
             }
             if (msg == Native.WM_CLOSE)
             {
-                if (m_forceClose) return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+                if (m_forceClose)
+                {
+                    // Run close notifications before the window handle disappears so an
+                    // immediate container re-activation cannot race the STA notification call.
+                    if (!m_owner.IsWordContainer()) NotifyOwnerClosed();
+                    return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+                }
                 if (m_closePromptPending) return IntPtr.Zero;
                 EmbedBridge bridge = m_bridge;
-                if (bridge == null) return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+                if (bridge == null)
+                {
+                    if (!m_owner.IsWordContainer()) NotifyOwnerClosed();
+                    return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+                }
                 m_closePromptPending = true;
                 // Safety net if the WebView2 script never answers.
                 m_closeQueryTimer = new System.Threading.Timer(_ => Program.PostSta(() => {
@@ -487,12 +513,19 @@ namespace DrawioOleServer
                 QueueControllerClose(controller);
                 // Force a fresh draw.io-exported vector preview when the editor exits,
                 // regardless of whether the user used Save & Exit or just closed the window.
-                Program.PostSta(() => {
-                    try { m_owner.ForceRefreshPreview(); }
-                    catch (Exception ex) { Program.LogWrite("ForceRefreshPreview failed: " + ex.Message); }
-                    try { m_owner.OnEditorClosed(); }
-                    catch (Exception ex) { Program.LogWrite("OnEditorClosed failed: " + ex.Message); }
-                });
+                if (m_owner.IsWordContainer())
+                {
+                    Program.PostSta(() => {
+                        try { m_owner.ForceRefreshPreview(); }
+                        catch (Exception ex) { Program.LogWrite("ForceRefreshPreview failed: " + ex.Message); }
+                        try { m_owner.OnEditorClosed(); }
+                        catch (Exception ex) { Program.LogWrite("OnEditorClosed failed: " + ex.Message); }
+                    });
+                }
+                else if (!m_ownerClosedNotified)
+                {
+                    Program.PostSta(NotifyOwnerClosed);
+                }
                 Program.CheckExitNow();
                 return IntPtr.Zero;
             }

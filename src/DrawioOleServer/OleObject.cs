@@ -116,6 +116,7 @@ namespace DrawioOleServer
                 if (m_containerApp == null || m_containerApp.IndexOf("Word", StringComparison.OrdinalIgnoreCase) < 0)
                     return;
                 m_data = CloneData(cached);
+                m_lastPreviewXml = m_data.Xml;
                 m_initialized = true;
                 m_dirty = false;
                 ApplyLoadedExtent(m_data.ExtentHimetric);

@@ -24,7 +24,14 @@ namespace DrawioOleServer
             SetStorage(pStg);
             Guid clsid = Program.CLSID;
             Native.WriteClassStg(pStg, ref clsid);
-            lock (m_sync) { OleStorage.SaveTo(pStg, m_data); m_dirty = false; m_storageMode = StorageMode.Normal; m_initialized = true; }
+            lock (m_sync)
+            {
+                OleStorage.SaveTo(pStg, m_data);
+                m_lastPreviewXml = m_data.Xml;
+                m_dirty = false;
+                m_storageMode = StorageMode.Normal;
+                m_initialized = true;
+            }
             return Native.S_OK;
         }
         public int Load(IStorage pStg)
@@ -56,6 +63,7 @@ namespace DrawioOleServer
                     }
                 }
                 else RebuildPreview(svg, null);
+                m_lastPreviewXml = m_data.Xml;
                 m_dirty = false;
                 m_storageMode = StorageMode.Normal;
                 m_initialized = true;
@@ -103,6 +111,7 @@ namespace DrawioOleServer
                     m_data.Xml = xml;
                     m_curFile = pszFileName;
                     RebuildPreview(svg, null);
+                    m_lastPreviewXml = m_data.Xml;
                     m_dirty = false;
                     m_initialized = true;
                 }

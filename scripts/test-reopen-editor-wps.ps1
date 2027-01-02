@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $root 'scripts\_test-run.ps1')
 . (Join-Path $root 'scripts\_sample.ps1')
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -45,4 +46,7 @@ try {
   Write-Host "2nd HWND=$h2"
   if ($h2 -eq [IntPtr]::Zero) { throw "Second editor did not open ($activateErr)" }
   try { $pres.Close() } catch { }
-} finally { $wpp.Quit() }
+} finally {
+  try { $wpp.Quit() } catch { }
+  Stop-OleTestHosts
+}

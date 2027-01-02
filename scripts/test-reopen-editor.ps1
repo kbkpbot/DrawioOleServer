@@ -44,4 +44,7 @@ try {
   Write-Host "2nd HWND=$h2 pid(s)=$((Get-Process DrawioOleServer -ErrorAction SilentlyContinue | ForEach-Object Id) -join ',')"
   if ($h2 -eq [IntPtr]::Zero) { throw "Second editor did not open ($activateErr)" }
   try { $pres.Close() } catch { }
-} finally { $ppt.Quit() }
+} finally {
+  try { $ppt.Quit() } catch { }
+  Stop-OleTestHosts
+}

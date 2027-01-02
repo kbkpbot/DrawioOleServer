@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $root 'scripts\_test-run.ps1')
 . (Join-Path $root 'scripts\_sample.ps1')
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -38,4 +39,7 @@ try {
   Write-Host "After SC_CLOSE IsWindow=$([WinCloseW]::IsWindow($hwnd))"
   if ([WinCloseW]::IsWindow($hwnd)) { throw 'WPS editor window did not close on SC_CLOSE' }
   try { $pres.Close() } catch { }
-} finally { $wpp.Quit() }
+} finally {
+  try { $wpp.Quit() } catch { }
+  Stop-OleTestHosts
+}
