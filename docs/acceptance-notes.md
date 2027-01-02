@@ -197,3 +197,16 @@
 - **根因**：`MiscStatus\1=655377` 含 `OLEMISC_RECOMPOSEONRESIZE (0x1)`；Word 将该位解释为「对象按自身首选尺寸重绘」，因而在缩放请求时重新向服务器取 `CF_ENHMETAFILE` 并重置回原始尺寸。Word 在每次设置 Width/Height 时确实发起 `IDataObject::GetData(cf=14)` 可佐证。
 - **修复**：从 `GetMiscStatus` 与 `register.ps1`/`verify-registry.ps1` 移除该位，改为 `MiscStatus\1=655376`（`INSERTABLE | SIMPLEFRAME | CANTLINKINSIDE`）；`ComBoundaryTests` 同步更新断言。
 - **验证**：`scripts/test-word-resize.ps1` 实测 `400×240 pt` 缩放成功并持久化到 `word/document.xml`（EMF 4412 B 矢量预览保留）；9 套件 `ALL PASS`；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（PowerPoint/WPS 无回归）。
+
+## 2027-01-02 Word 连续两次双击激活保存修复
+
+- **现象**：Word 中打开含 `DrawioOle.Document` 对象的 `.docx`（如 `fixtures/word-reactivate.docx`），第一次双击编辑 + 保存退出 + 保存文档成功；再次双击编辑 + 保存退出 + 保存文档后，`word/embeddings/oleObject1.bin` 变成 0 字节，修改丢失。
+- **根因**：编辑窗口关闭（保存并退出）后服务器发送了 `IOleClientSite::OnShowWindow(false)`（`NotifyChanged` 末尾）和/或 `IOleObject` 通知 `SendOnClose`。Word 收到后会认为对象已被停用/关闭；下一次双击激活前 Word 先调用 `IPersistStorage::HandsOffStorage` + `SaveCompleted(NULL)` 并走对象重载路径（默认 OLE 处理程序新建未 `Load` 的实例），随后的 `IOleClientSite::SaveObject` 只回 `SaveCompleted(NULL)` 而不调用 `IPersistStorage::Save`，最终 Word 保存文档时按空存储写出 0 字节 `oleObject*.bin`。Wine/ReactOS `ole32/defaulthandler.c` 与 `IPersistStorage::SaveCompleted` 契约（HandsOff 下 `pStgNew=NULL` 非法）用于对照状态机。
+- **修复**：
+  - `NotifyChanged` 不再在编辑会话结束时发送 `OnShowWindow(false)`（保持对象可见/running，Word 第二次双击直接 `SetHostNames` + `DoVerb`，不触发重载预操作）。
+  - 不在编辑器 `WM_DESTROY` 时发送 `SendOnClose`；仅容器调用 `IOleObject::Close` 时由 `HideIfShown()` 发送 `OnShowWindow(false)` 后再 `MarkClosed()`。
+  - 自定义 in-process handler 实验（`-UseCustomHandler`）经定位并非必要，仍保持默认不启用（`InprocHandler32=ole32.dll`）。
+- **验证**：
+  - 新增 `scripts/test-word-reactivate.ps1`（纯 ASCII，60 秒 watchdog，fixture `fixtures/word-reactivate.docx`）：在 Word 中连续两次真实双击编辑器，分别移动图形（`Ctrl+A` + 光标右移 3/6 次）+ `Ctrl+S` 保存退出，每次 `$doc.Save()` 后断言 `word/embeddings/oleObject1.bin` 非空（>1000 B）且内嵌 `mxfile` XML 哈希相对上一次发生变化；实测 `After1 bin=437248 xml=65EE7CA4B7D5`、`After2 bin=437248 xml=C99BB56A131F`，`OK Word double activation saves edits on first and second activation`。
+  - 定向验证（未跑全量回归）：`scripts/test-word-edit.ps1`（OK，EMF 128 B / bin 4096 B）、`scripts/test-word-resize.ps1`（OK）、`scripts/test-reopen-editor.ps1` 与 `scripts/test-close-editor.ps1`（PowerPoint 通过）、`scripts/test-reopen-editor-wps.ps1` 与 `scripts/test-close-editor-wps.ps1`（WPS 通过）、`scripts/test-editor-edit-propagation.ps1`（PowerPoint EMF 4412→128 B 通过）。
+  - 说明：`scripts/test-word-file-insert.ps1` 为 Word COM `AddOLEObject('DrawioOle.Document', file, $false)` 诊断脚本（其新建激活实例无容器 `IStorage` 的旧限制），仍失败（emf=62500、bin=0），不在本次修复范围内且未纳入默认验收。

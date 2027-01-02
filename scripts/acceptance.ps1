@@ -90,6 +90,7 @@ try {
     Run-Step 'scripts\test-close-prompt.ps1'
     Run-Step 'scripts\test-word-resize.ps1'
     Run-Step 'scripts\test-word-edit.ps1'
+    Run-Step 'scripts\test-word-reactivate.ps1'
     Run-Step 'scripts\test-excel-and-others.ps1'
     Run-Step 'scripts\test-editor-edit-propagation.ps1'
   }

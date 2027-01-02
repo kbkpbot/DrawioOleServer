@@ -267,6 +267,8 @@ namespace DrawioOleServer
             catch (Exception ex) { Program.LogWrite("SaveToContainerNow failed: " + ex.Message); }
         }
 
+        bool m_shown;
+
         internal void NotifyShowWindow(bool show)
         {
             IOleClientSite site;
@@ -275,9 +277,19 @@ namespace DrawioOleServer
             try
             {
                 int hr = site.OnShowWindow(show ? 1 : 0);
+                lock (m_sync) m_shown = show;
                 Program.LogWrite("OnShowWindow(" + show + ") hr=0x" + hr.ToString("X8"));
             }
             catch (Exception ex) { Program.LogWrite("OnShowWindow(" + show + ") failed: " + ex.Message); }
+        }
+
+        // Notify the container that the object's window is hidden before closing.
+        // Only needed for an object the container has actually been told is shown.
+        internal void HideIfShown()
+        {
+            bool shown;
+            lock (m_sync) shown = m_shown;
+            if (shown) NotifyShowWindow(false);
         }
 
         static bool IsValidEmf(byte[] data)
@@ -346,10 +358,11 @@ namespace DrawioOleServer
             NotifyWithRetry(() => m_oleAdviseHolder.SendOnSave(), "SendOnSave");
             if (layoutPending && site != null)
                 NotifyWithRetry(() => site.RequestNewObjectLayout(), "RequestNewObjectLayout");
-            // MSDN / Microsoft SimpleServer order: SaveObject first, then OnShowWindow(false),
-            // then OnClose. Signaling hide before SaveObject makes Word stop its OLE handler
-            // early and skip IPersistStorage::Save (producing an empty oleObject1.bin).
-            NotifyShowWindow(false);
+            // Keep the object visible after an edit session: Word treats
+            // OnShowWindow(false)/OnClose here as a request to reload the object
+            // from its container storage on the next activation, which makes it
+            // skip IPersistStorage::Save and write an empty oleObject*.bin.
+            // OnShowWindow(false) is sent when the container itself closes the object.
         }
 
         // Word's OLE message filter rejects cross-apartment callbacks while it is busy

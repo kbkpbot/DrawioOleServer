@@ -37,6 +37,7 @@ namespace DrawioOleServer
             {
                 try { if (site != null) site.SaveObject(); } catch { }
             }
+            HideIfShown();
             MarkClosed();
             return Native.S_OK;
         }
