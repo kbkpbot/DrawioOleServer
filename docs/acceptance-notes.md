@@ -5,7 +5,7 @@
 - **套件入口**：`DrawioOleServer.Tests.exe visual`（`tests/VisualTests.cs`）与纯 ASCII 包装脚本 `scripts\test-visual.ps1`；`scripts\acceptance.ps1` 在 `build.ps1` 后调用 `Invoke-TestSuite -exeArgs @('visual') -timeoutSec 300` 作为自动门禁，不进入 `DrawioOleServer.Tests.exe all`。
 - **夹具与指标**：`fixtures/visual/` 下 19 个细粒度 `.drawio` 夹具 + 现有 `fixtures/sample.drawio`，共 20 个用例（新增 `text-cjk-extended` 覆盖常见中文字体：微软雅黑 Light/UI/UI Light、微软正黑体及 Light/UI、新宋体、等线 Light、幼圆、隶书、华文宋体/楷体/仿宋/中宋/细黑/新魏/行楷/隶书/彩云/琥珀、方正舒体/姚体；实测 `diff=0.076782`、`SSIM=0.797846`，阈值 `0.0799/0.790`）。参考图由隐藏 WebView2/draw.io 导出 PNG 并合成白底；同一 SVG 经 `SvgNetPreviewConverter` 转真矢量 EMF 后用 `PlayEnhMetaFile` 按参考 PNG 尺寸回放。判定使用像素差异率（`PixelTolerance=32`）+ 11×11 高斯 SSIM，每用例阈值集中在 `tests/VisualTests.cs` 的 `Cases`；校准按实测基线公式 `MaxDiffRatio = d + max(0.002, 0.04*d)`、`MinSsim = s - max(0.005, 0.01*s)`。
 - **报告产物**：`out\visual-report\summary.txt` 与每用例 `reference.png`/`emf.png`/`diff.png`/`compare.png`/`metrics.txt`（不纳入版本库）。
-- **实跑结果**：`scripts\test-visual.ps1` 退出码 0，20/20 PASS、`RESULT: PASS`；本次定向运行 `DrawioOleServer.Tests.exe all` 输出 `ALL PASS`；已确认无残留测试 WebView2 进程。按项目约定未运行完整 `scripts\acceptance.ps1`。
+- **实跑结果**：`scripts\test-visual.ps1` 退出码 0，20/20 PASS、`RESULT: PASS`；`DrawioOleServer.Tests.exe all` 输出 `ALL PASS`；完整 `scripts\acceptance.ps1` 已运行并通过（702 秒，详见下方 v1.3.4 发布前审核与发布记录），确认无残留测试 OLE/WebView2/WPS/Office 进程。
 - **负向验证**（确认阈值不过松，验证后均已恢复代码并重跑通过）：
   - 关闭 `PromoteHtmlTextFormatting()`：`text-bold-rich` FAIL（diff=0.091689 > 0.088000），退出码 1；
   - 关闭 `NormalizeAdaptiveColors()`：20/20 FAIL（`colors-adaptive` diff=0.526445、ssim=0.4448 等），退出码 20；
@@ -101,6 +101,16 @@
 - **健壮性修复**：`IPersistFile::Save`/`GetCurFile` 对 `m_curFile` 的读写加 `m_sync` 锁（OLE 调用落在 MTA RPC 线程）；`EditorWindow.SharedEnvironment` 在 `CreateAsync` 失败时清空 `s_envTask`，允许后续激活重试 WebView2 初始化，避免永久卡在 faulted task。
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
+
+## 2027-01-02 发布前审核修复与 v1.3.4 发布
+
+- **审核发现并修复**：
+  - WPS 演示编辑器关闭后立即二次 `Activate()` 时，关闭通知/`SaveObject` 回调与 WPS 重入激活竞争，导致 `DoVerb open failed: TimeoutException: STA action timed out` 及 WPS「不能启动此对象的源应用程序」超时：`InitNew`/`IPersistStorage.Load`/`IPersistFile.Load`/`RestoreWordActivationData` 同步 `m_lastPreviewXml`，未修改关闭不再误触发 `NotifyChanged`；非 Word 关闭通知（`ForceRefreshPreview`/`OnEditorClosed`）改在 `WM_CLOSE` 销毁窗口前同步完成，`OnEditorClosed` 在无 `NotifyChanged` 路径也调用 `HideIfShown()`。
+  - 测试进程残留泄露：超时/失败 GUI 测试会留下 `DrawioOleServer.exe` + 7 个 `msedgewebview2.exe`（实测约 800 MB）与 `%TEMP%\drawio-ole-server-wv2-<pid>`；`_test-run.ps1` 新增 `Stop-OleTestHosts` 递归结束测试进程树并清理测试 WebView2/profile，`acceptance.ps1` 每步结束后及失败/`finally` 清理，`test-close-prompt.ps1`/`test-wps*.ps1`/`test-x-click.ps1`/`test-reopen-editor*.ps1` 同步清理。
+  - 字体别名仅在目标字体已安装时注册，`PreviewTests` 兼容安装 Helvetica 的机器；WPS Writer 覆盖说明收窄为仅验证插入/保存；spec/plan 文档夹具计数同步为 20 用例（19 新夹具 + sample）。
+- **定向与全量验证**：`test-reopen-editor-wps.ps1` 连续 3 次、`test-x-click.ps1` 通过；`DrawioOleServer.Tests.exe all` 9 套件 `ALL PASS`；`scripts/acceptance.ps1` 完整运行 `ACCEPTANCE PASS`（702 秒，含 `visual` 20/20、WPS 编辑退出双路径、Word 连续两次双击保存、PowerPoint/WPS/Excel 集成、离线流量实证、无服务器查看；`test-word-reactivate.ps1` 第 1 次瞬时失败后重试通过；结束后无残留测试 host 进程）。
+- **v1.3.4 发布**：tag `v1.3.4`，GitHub Release「v1.3.4 — WPS 预览修复、字体/富文本修复与视觉回归门禁」，附带 `DrawioOleServer-v1.3.4-win-x64.zip`（35.8 MB，37581828 B，3106 entries，SHA256 `BB774F1C4DA3C3AA8BC605636A89B8923C22AB3117B40075751BB150157E48AB`）。
+- 解压 ZIP 后执行 `scripts\install.ps1 -Dest <temp>` 安装与 `-Uninstall` 卸载验证通过（`REGISTRY OK`，随后恢复 HKCU 指向 `out` 构建）；ZIP 不包含测试夹具或 `DrawioOleServer.Tests.exe`。
 
 ## 2027-01-02 v1.3.3 发布
 
