@@ -41,7 +41,17 @@ static class VisualTests
         new VisualCase { Id = "transforms-rotation", Name = "变换旋转", File = "visual/transforms-rotation.drawio",
             Description = "旋转、翻转与透明度叠加的变换" },
         new VisualCase { Id = "shapes-overlap", Name = "叠放层级", File = "visual/shapes-overlap.drawio",
-            Description = "重叠形状、z-order 与叠放文字" }
+            Description = "重叠形状、z-order 与叠放文字" },
+        new VisualCase { Id = "colors-basic", Name = "基础颜色", File = "visual/colors-basic.drawio",
+            Description = "深色/浅色填充、黑白描边、文字颜色与圆角" },
+        new VisualCase { Id = "colors-adaptive", Name = "自适应颜色", File = "visual/colors-adaptive.drawio",
+            Description = "draw.io 33 light-dark()/var(--ge-adaptive-fg) 浅色主题解析" },
+        new VisualCase { Id = "opacity-transparency", Name = "透明度", File = "visual/opacity-transparency.drawio",
+            Description = "整体透明度、fillOpacity、strokeOpacity 与半透明叠加" },
+        new VisualCase { Id = "gradients", Name = "渐变", File = "visual/gradients.drawio",
+            Description = "线性/径向/方向渐变填充与描边" },
+        new VisualCase { Id = "stroke-styles", Name = "线型线帽", File = "visual/stroke-styles.drawio",
+            Description = "多种虚线模式、粗线宽、圆角与虚线形状描边" }
     };
 
     static readonly double[] GaussianKernel = MakeGaussianKernel();

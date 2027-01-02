@@ -1,0 +1,18 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="visual-test" version="33.0.9" type="device">
+  <diagram id="vis-stroke-styles" name="stroke-styles">
+    <mxGraphModel dx="1000" dy="700" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="420" pageHeight="300" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="slo" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;" vertex="1" parent="1"><mxGeometry x="20" y="30" width="1" height="1" as="geometry"/></mxCell>
+        <mxCell id="shi" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;" vertex="1" parent="1"><mxGeometry x="400" y="30" width="1" height="1" as="geometry"/></mxCell>
+        <mxCell id="l1" value="" style="endArrow=none;html=1;strokeWidth=2;dashed=1;dashPattern=12 6;strokeColor=#333333;" edge="1" parent="1" source="slo" target="shi"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="l2" value="" style="endArrow=none;html=1;strokeWidth=2;dashed=1;dashPattern=2 4;strokeColor=#b85450;" edge="1" parent="1" source="slo" target="shi"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="20" y="90" /><mxPoint x="400" y="90" /></Array></mxGeometry></mxCell>
+        <mxCell id="l3" value="" style="endArrow=none;html=1;strokeWidth=6;strokeColor=#6c8ebf;" edge="1" parent="1" source="slo" target="shi"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="20" y="145" /><mxPoint x="400" y="145" /></Array></mxGeometry></mxCell>
+        <mxCell id="l4" value="" style="endArrow=none;html=1;strokeWidth=8;rounded=1;dashPattern=1 4;dashed=1;strokeColor=#82b366;" edge="1" parent="1" source="slo" target="shi"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="20" y="200" /><mxPoint x="400" y="200" /></Array></mxGeometry></mxCell>
+        <mxCell id="sr1" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=4;" vertex="1" parent="1"><mxGeometry x="60" y="230" width="130" height="55" as="geometry"/></mxCell>
+        <mxCell id="se1" value="" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=5;dashed=1;dashPattern=4 3;" vertex="1" parent="1"><mxGeometry x="250" y="230" width="110" height="55" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
