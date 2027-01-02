@@ -1,0 +1,16 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="visual-test" version="33.0.9" type="device">
+  <diagram id="vis-edges-dashed-curves" name="edges-dashed-curves">
+    <mxGraphModel dx="1000" dy="700" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="420" pageHeight="300" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="a" value="A" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1" parent="1"><mxGeometry x="30" y="40" width="80" height="40" as="geometry"/></mxCell>
+        <mxCell id="b" value="B" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" vertex="1" parent="1"><mxGeometry x="290" y="40" width="80" height="50" as="geometry"/></mxCell>
+        <mxCell id="c" value="C" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;" vertex="1" parent="1"><mxGeometry x="160" y="200" width="80" height="40" as="geometry"/></mxCell>
+        <mxCell id="e1" value="" style="endArrow=classic;html=1;dashed=1;dashPattern=8 4;strokeWidth=2;strokeColor=#333333;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" value="" style="curved=1;endArrow=open;html=1;strokeColor=#6c8ebf;strokeWidth=2;" edge="1" parent="1" source="a" target="c"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="120" y="150" /><mxPoint x="230" y="120" /></Array></mxGeometry></mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;dashed=1;dashPattern=1 2;html=1;strokeWidth=1.5;strokeColor=#82b366;" edge="1" parent="1" source="b" target="c"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

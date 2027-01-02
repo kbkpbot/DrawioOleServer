@@ -15,4 +15,5 @@ obj/
 !fixtures/word-reactivate.docx
 *.vsdx
 !fixtures/*.drawio
+!fixtures/**/*.drawio
 *.miora

@@ -29,7 +29,19 @@ static class VisualTests
     static readonly VisualCase[] Cases = new[]
     {
         new VisualCase { Id = "sample", Name = "真实复杂图", File = "sample.drawio",
-            Description = "现有火车控制系统全图，综合图形、中文粗体与布局" }
+            Description = "现有火车控制系统全图，综合图形、中文粗体与布局" },
+        new VisualCase { Id = "shapes-basic", Name = "基础形状", File = "visual/shapes-basic.drawio",
+            Description = "矩形/圆角矩形/椭圆/菱形/六边形/三角形、填充与描边" },
+        new VisualCase { Id = "edges-arrows", Name = "连线与箭头", File = "visual/edges-arrows.drawio",
+            Description = "直线/折线连接、起止箭头、箭头样式与线宽" },
+        new VisualCase { Id = "edges-dashed-curves", Name = "虚线曲线", File = "visual/edges-dashed-curves.drawio",
+            Description = "虚线/点线、曲线连接、折点与拐点" },
+        new VisualCase { Id = "paths-curves", Name = "路径曲线", File = "visual/paths-curves.drawio",
+            Description = "文档/圆柱/标注/云/胶带等含曲线轮廓的 draw.io 形状" },
+        new VisualCase { Id = "transforms-rotation", Name = "变换旋转", File = "visual/transforms-rotation.drawio",
+            Description = "旋转、翻转与透明度叠加的变换" },
+        new VisualCase { Id = "shapes-overlap", Name = "叠放层级", File = "visual/shapes-overlap.drawio",
+            Description = "重叠形状、z-order 与叠放文字" }
     };
 
     static readonly double[] GaussianKernel = MakeGaussianKernel();
