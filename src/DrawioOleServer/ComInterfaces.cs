@@ -29,6 +29,9 @@ namespace DrawioOleServer
         public const int OLEIVERB_HIDE = -3;
         public const int OLEIVERB_UIACTIVATE = -4;
         public const int OLEIVERB_INPLACEACTIVATE = -5;
+        // Registry Verb\1 is registered as "&Open"; OLE custom verbs are positive numbers.
+        // Word's right-click "Open" invokes DoVerb(1) rather than OLEIVERB_OPEN (-2).
+        public const int OLEIVERB_CUSTOM_OPEN = 1;
         public const uint OLEMISC_RECOMPOSEONRESIZE = 0x1;
         public const uint OLEMISC_CANTLINKINSIDE = 0x10;
         public const uint OLEMISC_SIMPLEFRAME = 0x20000;

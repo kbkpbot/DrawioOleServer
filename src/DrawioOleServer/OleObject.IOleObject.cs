@@ -63,6 +63,7 @@ namespace DrawioOleServer
             Program.NoteActivity();
             if (pActiveSite != null) SetSite(pActiveSite);
             if (iVerb == Native.OLEIVERB_PRIMARY || iVerb == Native.OLEIVERB_OPEN ||
+                iVerb == Native.OLEIVERB_CUSTOM_OPEN ||
                 iVerb == Native.OLEIVERB_INPLACEACTIVATE || iVerb == Native.OLEIVERB_UIACTIVATE)
             {
                 IntPtr ownerHwnd = hwndParent;
