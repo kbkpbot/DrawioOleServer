@@ -490,6 +490,8 @@ namespace DrawioOleServer
                 Program.PostSta(() => {
                     try { m_owner.ForceRefreshPreview(); }
                     catch (Exception ex) { Program.LogWrite("ForceRefreshPreview failed: " + ex.Message); }
+                    try { m_owner.OnEditorClosed(); }
+                    catch (Exception ex) { Program.LogWrite("OnEditorClosed failed: " + ex.Message); }
                 });
                 Program.CheckExitNow();
                 return IntPtr.Zero;

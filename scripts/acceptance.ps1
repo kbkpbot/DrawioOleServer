@@ -85,6 +85,7 @@ try {
     Run-Step 'scripts\test-close-editor-wps.ps1'
     Run-Step 'scripts\test-reopen-editor.ps1'
     Run-Step 'scripts\test-reopen-editor-wps.ps1'
+    Run-Step 'scripts\test-wps-edit-preview.ps1'
     Run-Step 'scripts\test-x-click.ps1'
     Run-Step 'scripts\test-close-prompt.ps1'
     Run-Step 'scripts\test-word-resize.ps1'

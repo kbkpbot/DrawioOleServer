@@ -292,6 +292,22 @@ namespace DrawioOleServer
             if (shown) NotifyShowWindow(false);
         }
 
+        internal bool IsWordContainer()
+        {
+            lock (m_sync)
+                return m_containerApp != null &&
+                    m_containerApp.IndexOf("Word", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        internal void OnEditorClosed()
+        {
+            if (EditorWindow.IsOpen(this)) return;
+            if (IsWordContainer()) return;
+            Program.LogWrite("OnEditorClosed: SendOnClose #" + GetHashCode());
+            try { m_oleAdviseHolder.SendOnClose(); }
+            catch (Exception ex) { Program.LogWrite("OnEditorClosed SendOnClose failed: " + ex.Message); }
+        }
+
         static bool IsValidEmf(byte[] data)
         {
             return data != null && data.Length > 108 && data[0] == 0x01 && data[1] == 0x00 && data[2] == 0x00 && data[3] == 0x00;
@@ -358,11 +374,12 @@ namespace DrawioOleServer
             NotifyWithRetry(() => m_oleAdviseHolder.SendOnSave(), "SendOnSave");
             if (layoutPending && site != null)
                 NotifyWithRetry(() => site.RequestNewObjectLayout(), "RequestNewObjectLayout");
-            // Keep the object visible after an edit session: Word treats
-            // OnShowWindow(false)/OnClose here as a request to reload the object
-            // from its container storage on the next activation, which makes it
-            // skip IPersistStorage::Save and write an empty oleObject*.bin.
-            // OnShowWindow(false) is sent when the container itself closes the object.
+            // Word treats OnShowWindow(false)/OnClose here as a request to reload the
+            // object from its container storage on the next activation, which makes it
+            // skip IPersistStorage::Save and write an empty oleObject*.bin; keep Word's
+            // object visible. WPS (and other containers) need OnShowWindow(false) to
+            // leave the active/editing placeholder state and redraw the cached preview.
+            if (!IsWordContainer()) HideIfShown();
         }
 
         // Word's OLE message filter rejects cross-apartment callbacks while it is busy
