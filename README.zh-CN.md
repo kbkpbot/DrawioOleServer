@@ -43,12 +43,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall
 ```
 
+> 注意：`v1.3.2` 是当前最新已发布 Release；本仓库主分支还包含 `v1.3.2` 之后的修复（Word 连续两次双击保存回流、Release ZIP 安装布局、COM 接口审核），尚未进入该发行包，请从当前源码构建或等待下一个版本。
+
 运行依赖：Windows 10/11 x64、.NET Framework 4.8、Microsoft Edge WebView2 Evergreen Runtime（不随包分发，缺失时需自行安装）。默认每用户安装不需要管理员权限。
 
 ## 使用方法
 
-1. 在 PowerPoint / WPS 中选择「插入 → 对象 → 由文件创建」并选中 `.drawio` 文件（或机器级注册后「新建 → Draw.io Diagram」）。
-2. 图形以清晰的矢量对象显示；双击即可打开独立的 draw.io 编辑窗口。
+1. 在 Word / PowerPoint / WPS 中选择「插入 → 对象 → 由文件创建」并选中 `.drawio` 文件（或机器级注册后「新建 → Draw.io Diagram」）。
+2. 图形以清晰的矢量对象显示；双击即可打开独立的 draw.io 编辑窗口。Word 中可反复双击编辑、保存并重新打开同一嵌入对象。
 3. 编辑后点击「保存并退出」（或保存并关闭编辑窗口），OLE XML、EMF/WMF 预览及容器通知会自动更新。
 
 ## 从源码构建
@@ -91,7 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine
 
 ## 已知限制
 
-- 仅支持 Windows x64。Word、PowerPoint 与 WPS 的插入、激活、编辑与保存回流均已验证；隐藏的 WebView2 预览渲染器默认附加 `--disable-gpu-sandbox`，以规避部分 Windows 10 / 显卡驱动组合下 GPU 进程沙箱启动被拒（`0xC0000022`）导致的编辑器空白（可用 `DRAWIO_OLE_BROWSER_ARGS` 覆盖）。
+- 仅支持 Windows x64。Word、PowerPoint、Excel 与 WPS 的插入、激活、编辑与保存回流均已验证；Word 连续两次双击编辑保存由 `scripts/test-word-reactivate.ps1` 覆盖。实验性 in-process OLE handler（`register.ps1 -UseCustomHandler`）默认不启用，不建议开启。Word 的 COM 诊断路径 `InlineShapes.AddOLEObject('DrawioOle.Document', file, $false)` 仍会创建无容器存储的激活实例，请优先使用「由文件创建 / 新建」界面路径。隐藏的 WebView2 预览渲染器默认附加 `--disable-gpu-sandbox`，以规避部分 Windows 10 / 显卡驱动组合下 GPU 进程沙箱启动被拒（`0xC0000022`）导致的编辑器空白（可用 `DRAWIO_OLE_BROWSER_ARGS` 覆盖）。
 - Windows 显示缩放高于 100% 时，PowerPoint 将 `CF_METAFILEPICT` 转为缓存 EMF 的过程中可能把画布放大而记录仍按 96 DPI，导致图形周围出现留白；100% 缩放下预览与内容完全贴合（见 `scripts/verify-content-fit.ps1`）。
 - WPS 无法打开文件名包含多个点的 `.drawio` 文件（如 `图1.15_模型火车控制系统.drawio`）；PowerPoint 不受影响。
 

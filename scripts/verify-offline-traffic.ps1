@@ -40,9 +40,14 @@ function Invoke-SafeRemove([string[]]$paths, [switch]$Recurse) {
 $out = Join-Path $Root 'out'
 $target = Join-Path $out 'offline-traffic.pptx'
 Invoke-SafeRemove @($target)
-$sample = Get-ChildItem (Join-Path $Root '*.drawio') -ErrorAction SilentlyContinue |
-  Where-Object { $_.BaseName -notmatch '\.' } | Select-Object -First 1
-if (-not $sample) { $sample = Get-ChildItem (Join-Path $Root '*.drawio') | Select-Object -First 1 }
+$fixture = Join-Path $Root 'fixtures\sample.drawio'
+if (Test-Path $fixture) {
+  $sample = Get-Item $fixture
+} else {
+  $sample = Get-ChildItem (Join-Path $Root '*.drawio') -ErrorAction SilentlyContinue |
+    Where-Object { $_.BaseName -notmatch '\.' } | Select-Object -First 1
+  if (-not $sample) { $sample = Get-ChildItem (Join-Path $Root '*.drawio') | Select-Object -First 1 }
+}
 $ppt = $null
 for ($i = 0; $i -lt 5 -and -not $ppt; $i++) {
   try { $ppt = New-Object -ComObject PowerPoint.Application } catch { Start-Sleep -Seconds 2 }

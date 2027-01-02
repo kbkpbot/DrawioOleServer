@@ -32,8 +32,9 @@ function Stop-StaleWord {
 }
 $watchdog = New-Object System.Threading.Timer({ param($s) Stop-StaleWord; Stop-Process -Id $PID -Force }, $null, 90000, [Threading.Timeout]::Infinite)
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $root 'scripts\_sample.ps1')
 $out = Join-Path $root 'out'
-$file = Join-Path $out 'diag115.drawio'
+$file = Get-SampleDiagram $root
 if (-not (Test-Path $file)) { throw "Missing fixture $file" }
 $target = Join-Path $out 'word-file-insert-result.docx'
 if (Test-Path $target) { Remove-Item $target -Force }

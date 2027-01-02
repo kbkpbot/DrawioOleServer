@@ -204,11 +204,11 @@ static class ComBoundaryTests
         RunTests.Assert(ole.GetMiscStatus(2, out status) == Native.DV_E_ASPECT && status == 0,
             "GetMiscStatus rejects non-content aspect");
         RunTests.Assert(ole.GetMiscStatus(0, out status) == Native.DV_E_ASPECT, "GetMiscStatus rejects aspect 0");
-        // OLEMISC_RECOMPOSEONRESIZE is intentionally excluded: Word treats it as a
+        // OLEMISC_RECOMPOSEONRESIZE (0x1) is intentionally excluded: Word treats it as a
         // fixed-extent recompose hint and refuses InlineShape.Width/Height changes.
         RunTests.Assert(ole.GetMiscStatus(Native.DVASPECT_CONTENT, out status) == Native.S_OK &&
-            status == (Native.OLEMISC_INSERTABLE | Native.OLEMISC_SIMPLEFRAME |
-                       Native.OLEMISC_CANTLINKINSIDE),
+            status == (Native.OLEMISC_SETCLIENTSITEFIRST | Native.OLEMISC_IGNOREACTIVATEWHENVISIBLE |
+                       Native.OLEMISC_CANTLINKINSIDE) && status == 655376,
             "GetMiscStatus returns registered flags without RECOMPOSEONRESIZE");
 
         Guid clsid;
@@ -234,6 +234,8 @@ static class ComBoundaryTests
             "GetMoniker ONLYIFTHERE reports no moniker");
         RunTests.Assert(ole.GetMoniker(0, 1, out moniker) == Native.MK_E_UNAVAILABLE && moniker == IntPtr.Zero,
             "GetMoniker without assign fails MK_E_UNAVAILABLE");
+        RunTests.Assert(ole.GetMoniker(3 /*UNASSIGN*/, 1, out moniker) == Native.MK_E_UNAVAILABLE && moniker == IntPtr.Zero,
+            "GetMoniker UNASSIGN fails MK_E_UNAVAILABLE");
         RunTests.Assert(ole.SetMoniker(1, IntPtr.Zero) == Native.S_OK, "SetMoniker is a no-op");
         RunTests.Assert(ole.InitFromData(IntPtr.Zero, 0, 0) == Native.E_NOTIMPL, "InitFromData not implemented");
         RunTests.Assert(ole.Update() == Native.S_OK, "Update succeeds");

@@ -1,7 +1,7 @@
 # draw.io OLE 服务器 — 交接文档
 
 > 面向接手本项目的智能体。目标是用最少时间理解现状、避免重踩已解决的坑、并能安全继续开发。
-> 最后更新：2027-01-01。接手智能体请先读 `docs/AGENT-HANDOVER.md`（速启清单与操作红线），本文为详细技术手册。
+> 最后更新：2027-01-02。接手智能体请先读 `docs/AGENT-HANDOVER.md`（速启清单与操作红线），本文为详细技术手册。
 
 ## 1. 项目目标与当前状态
 
@@ -12,7 +12,7 @@
 - 双击对象弹出**独立顶层 draw.io 编辑窗口**（离线、WebView2 + 内置 draw.io webapp），右上角 X 可关闭，关闭后再次双击可重新打开；
 - 编辑保存后图 XML 与预览回流到文档中的 OLE 复合文档；文档可独立分发。
 
-**当前状态（2027-01-01）：功能可用，Word / PowerPoint / Excel / WPS 插入、预览、缩放、激活、编辑保存回流均已实测通过（见 §6 与验收记录）；已按 Microsoft Learn 官方接口说明完成 COM 契约审核与整改（`docs/com-interface-audit.md`）。** 两轮审核整改（`aff5275`、`f424a30`）之后又完成了：Word `0xc0000374` 堆损坏根因修复（`IDataObject::GetCanonicalFormatEtc` 必须把 `ptd` 置 NULL 并返回 `DATA_S_SAMEFORMATETC=0x00040130`）、严格 COM 审核与边界测试（9 个套件 `ALL PASS`）、每用户/机器级双安装（HKCU 优先、HKCU 缺失回退 HKLM，rpcss 会缓存路径）、WebView2 GPU 沙箱兼容（`--disable-gpu-sandbox`，否则部分机器编辑器一片空白）。最新 `scripts/acceptance.ps1` 已重跑通过（`ACCEPTANCE PASS`，PowerPoint/WPS 端到端 + 离线流量实证 + 无服务器查看），Word 插入/激活冒烟通过。
+**当前状态（2027-01-02）：功能可用，Word / PowerPoint / Excel / WPS 插入、预览、缩放、激活、编辑保存回流均已实测通过（含 Word 连续两次双击编辑保存，见 §6 与验收记录）；已按 Windows SDK `oleidl.h`/`objidl.h` 完成两轮 COM 接口参数审核与整改（`docs/com-interface-audit.md`），并完成脚本/安装/临时文件清理审核。** 两轮审核整改（`aff5275`、`f424a30`）之后又完成了：Word `0xc0000374` 堆损坏根因修复（`IDataObject::GetCanonicalFormatEtc` 必须把 `ptd` 置 NULL 并返回 `DATA_S_SAMEFORMATETC=0x00040130`）、严格 COM 审核与边界测试（9 个套件 `ALL PASS`）、每用户/机器级双安装（HKCU 优先、HKCU 缺失回退 HKLM，rpcss 会缓存路径）、WebView2 GPU 沙箱兼容（`--disable-gpu-sandbox`，否则部分机器编辑器一片空白）。最新 `scripts/acceptance.ps1` 已重跑通过（`ACCEPTANCE PASS`，PowerPoint/WPS 端到端 + 离线流量实证 + 无服务器查看），Word 插入/激活冒烟通过。
 
 ## 2. 文件结构地图
 
@@ -24,7 +24,7 @@
 | `docs/com-interface-audit.md` | 对照 Microsoft Learn 官方接口的契约审核与整改记录 |
 | `build.ps1` | Roslyn `csc.exe` 编译 Server 与 Tests，每次同步 vendor/webapp/fixtures 到 `out/`；cx `/win32icon:webapp\favicon.ico` |
 | `scripts/setup-dependencies.ps1` | 从本机 draw.io Desktop `app.asar`（或环境变量 `DRAWIO_OLE_ASAR` 指定路径）解包 webapp 并打离线 CSP 补丁；下载 SVG.NET 等 NuGet DLL 到 `vendor/` |
-| `scripts/register.ps1` / `verify-registry.ps1` | HKCU/HKLM 注册与 13 项严格校验（含 `.drawio` PersistentHandler） |
+| `scripts/register.ps1` / `verify-registry.ps1` | HKCU/HKLM 注册与默认 24 项严格校验（含 `.drawio` 关联、持久处理器 CLSID；`-UseCustomHandler` 时 27 项） |
 | `scripts/install.ps1` | 每用户安装到 `%LOCALAPPDATA%\DrawioOleServer`（`-Machine` 装 Program Files），含许可文本与卸载 |
 | `scripts/acceptance.ps1` | 全量验收入口 |
 | `scripts/test-*.ps1` | 剪贴板/文件、PPT 插入、PPT 激活、真实文件、WPS 插入、SC_CLOSE 关闭、重开、真实鼠标点 X、无服务器查看 |
@@ -50,7 +50,7 @@
 - CLSID `{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}`，ProgID `DrawioOle.Document`，持久处理器 `{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}`。
 - `InprocHandler32 = ole32.dll` **必须注册**：缺失时 `OleCreate`/Office 插入报 `REGDB_E_CLASSNOTREG`，而 `CoCreateInstance` 却成功，极难排查。
 - `.drawio` 的 `PersistentHandler` + `PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}` 让 Office/WPS「由文件创建」调用我们的 `IPersistFile`；否则变成通用 `Package` 图标对象。
-- `MiscStatus = 0`、`MiscStatus\1 = 655376`（`OLEMISC_INSERTABLE | OLEMISC_SIMPLEFRAME | OLEMISC_CANTLINKINSIDE`，不含就地激活标志，也不含 `OLEMISC_RECOMPOSEONRESIZE`），`Verb\0=&Edit`、`Verb\1=&Open`，`Insertable`、`DefaultIcon`（用 draw.io favicon），`AuxUserType\2/3`、`DefaultExtension`、Implemented Categories `{000C0118-...}`。**必须不设 `OLEMISC_RECOMPOSEONRESIZE (0x1)`**：Word 见此位会把 OLE 对象当作固定尺寸重绘，忽略 `InlineShape.Width/Height` 缩放；去掉后 Word 预览可自由缩放且 PowerPoint/WPS 不受影响（`scripts/test-word-resize.ps1` 回归）。
+- `MiscStatus = 0`、`MiscStatus\1 = 655376`（按 `oleidl.h` 为 `OLEMISC_SETCLIENTSITEFIRST 0x20000 | OLEMISC_IGNOREACTIVATEWHENVISIBLE 0x80000 | OLEMISC_CANTLINKINSIDE 0x10`，不含 `OLEMISC_RECOMPOSEONRESIZE`；`Insertable` 是注册表键而非 OLEMISC 位），`Verb\0=&Edit`、`Verb\1=&Open`，`Insertable`、`DefaultIcon`（用 draw.io favicon），`AuxUserType\2/3`、`DefaultExtension`、Implemented Categories `{000C0118-...}`。**必须不设 `OLEMISC_RECOMPOSEONRESIZE (0x1)`**：Word 见此位会把 OLE 对象当作固定尺寸重绘，忽略 `InlineShape.Width/Height` 缩放；去掉后 Word 预览可自由缩放且 PowerPoint/WPS 不受影响（`scripts/test-word-resize.ps1` 回归）。
 - 要进入 Office「插入 → 对象 → 新建」列表，须 HKLM 机器级注册，并在 **ProgID 直接子项** `DrawioOle.Document` 下注册 `Insertable`、`DocObject=0`、`protocol\StdFileEditing\server`/`verb\0`；仅 CLSID 子项不会列出。`install.ps1 -Machine` 支持 `-Dest` 指定任意盘符，`register.ps1` 支持 `-ExePath`。
 - 设置注册表默认值必须用 `[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(...).SetValue('', ...)`；PowerShell `Set-ItemProperty -Name '(default)'` 在新键上会静默失败，`reg add` 解析引号和空值也有坑。
 
@@ -126,7 +126,7 @@ Invoke-TestSuite @('all')
 
 2026-12-31 审核整改要点：
 - `setup-dependencies.ps1` 解包后自动把 `webapp/js/PreConfig.js` 的 `EXPORT_URL`/`PLANT_URL` 置 `null`、收紧 `index.html` CSP，并对 5 个 NuGet DLL 做固定 SHA256 校验；`scripts/verify-offline.ps1` 校验 PreConfig、CSP、WebView2 拦截代码与许可文件，已纳入全量验收。
-- `register.ps1` 首次注册前把 `.drawio` 原关联备份到 `%LOCALAPPDATA%\DrawioOleServerAssoc\drawio-assoc-{user,machine}.json`，反注册/卸载按备份恢复，不再删除整个 `.drawio` 键；`install.ps1` 复用 `register.ps1`，消除重复注册表逻辑；`acceptance.ps1` 用 `try/finally` 恢复验收前的注册状态。
+- `register.ps1` 首次注册前把 `.drawio` 原关联备份到 `%LOCALAPPDATA%\DrawioOleServerAssoc\drawio-assoc-user.json`（`-Machine` 使用 `%ProgramData%\DrawioOleServerAssoc\drawio-assoc-machine.json`，并兼容旧版 `%LOCALAPPDATA%` machine 备份），反注册/卸载按备份恢复，不再删除整个 `.drawio` 键；`install.ps1` 复用 `register.ps1`，消除重复注册表逻辑；`acceptance.ps1` 用 `try/finally` 恢复验收前的注册状态。
 - 服务端日志改到 `%LOCALAPPDATA%\DrawioOleServer\drawio-ole-server.log`，行首含 `[pid:tid]`、2 MB 轮转、进程内锁 + 跨进程命名 Mutex `Local\DrawioOleServerLog`；`test-ppt-edit.ps1` 仅校验本次新增且匹配本次存活 pid 的日志，避免旧日志假阳性。
 - `scripts/_test-run.ps1` 的 `Invoke-TestSuite` 使用 .NET `Process` 可靠读取退出码，180 秒超时后强杀 Tests.exe 与新启动的服务器进程，并同时校验 `ALL PASS`；`test-clipboard.ps1` 与 `acceptance.ps1` 均改走该辅助函数。
 - `scripts/_sample.ps1` 统一优选文件名仅含一个点的 `.drawio` 样本（规避 WPS 多点号文件名缺陷）；多项验收脚本去掉硬编码仓库路径并补齐弱断言。
@@ -149,6 +149,7 @@ Invoke-TestSuite @('all')
 - 2027-01-01 官方接口契约审核：`IOleObject::GetClipboardData` 必须返回 `IDataObject*`（非 `IUnknown*`）；`IPersistFile::GetCurFile` 无文件时返回 `S_FALSE` + `"*.drawio"`，`SaveCompleted` 绑定新文件、`Save(NULL, TRUE)` 写当前文件；`IPersistStorage` 须维护 Normal/NoScribble/HandsOff 状态，`SaveStorageNow` 只在 Normal 写；窗口化对象的 `IViewObject::Draw` 不接受 NULL bounds/DC（`E_INVALIDARG`），`Unfreeze` 在未冻结时返回 `OLE_E_NOCONNECTION`；`IEnum*::Next` 须校验空指针。详见 `docs/com-interface-audit.md`。
 - 2027-01-01 Word 编辑保存回流修复：保存容器传入的 `IStorage`（`SetStorage`/`SaveStorageNow`），编辑结果先写入复合流再调用 `IOleClientSite::SaveObject`，使 Word 正常执行 `IPersistStorage::Save` 与缓存刷新；补齐 `OnShowWindow(TRUE/FALSE)`（先 SaveObject 后 hide）、`NotifyChanged` 的 `RPC_E_CALL_REJECTED` 重试、`SetHostNames` 与 `IPersistStorage` 日志。删除图形 + 保存后 `.docx` 内 EMF 更新为 128 B、OLE bin 4608 B 且无「无法撤消」弹窗。
 - 2027-01-02 Word 连续两次双击激活保存修复：根因是编辑窗口关闭后服务器发送的 `OnShowWindow(false)` 与/或 `SendOnClose` 会让 Word 在下一次双击激活前先调用 `IPersistStorage::HandsOffStorage` + `SaveCompleted(NULL)` 并走重载路径；随后 `IOleClientSite::SaveObject` 只回 `SaveCompleted(NULL)`、不调用 `IPersistStorage::Save`，Word 保存文档时把 `word/embeddings/oleObject*.bin` 写成 0 字节。修复：`NotifyChanged` 不再在编辑会话结束时发送 `OnShowWindow(false)`，编辑器 `WM_DESTROY` 也不发送 `SendOnClose`；仅在容器主动 `IOleObject::Close` 时通过 `HideIfShown()` 发送 `OnShowWindow(false)`。新增 `scripts/test-word-reactivate.ps1`（fixture `fixtures/word-reactivate.docx`）验证第一次、第二次双击编辑后保存均更新 `oleObject1.bin` 内 XML 且非空；`test-word-edit`、PPT/WPS 重开/关闭、`test-editor-edit-propagation`、`test-word-resize` 定向通过。自定义 in-process handler 实验仍保持默认不启用。
+- 2027-01-02 代码审核与接口参数整改：按 Windows SDK 更正 `IViewObject::Draw` 尾参数 `UIntPtr`、`IStream::Seek/CopyTo` 输出 `ulong`、`IOleInPlaceSite::GetWindowContext` `ref`/`Scroll(SIZE)`、`GetMoniker` 精确判断、`DoVerb` 异常边界与 `MiscStatus` 位名称（数值 655376 不变）；删除未使用结构体/接口/常量与调试日志；修复 `install.ps1` Release ZIP 布局、`verify-content-fit.ps1` 语法、`test-word-edit.ps1` 硬编码路径、注册表残留/校验项、机器级备份路径与 `fixtures/sample.drawio` 回退；清理 `.workbuddy/tmp`、`.superpowers/sdd`、`%TEMP%` 诊断文件与 `out/` 测试临时产物。详见 `docs/acceptance-notes.md` 与 `docs/com-interface-audit.md` §3.1；9 套件 `ALL PASS`、`acceptance.ps1` → `ACCEPTANCE PASS`（479 秒）。
 - 2027-01-01 Word 插入崩溃根因：Word `InlineShapes.AddOLEObject` 时服务器 `0xc0000374`（HEAP_CORRUPTION），`cdb`/dbgeng 栈为 `ntdll!RtlFreeHeap ← rpcrt4!NdrOleFree ← NdrMesSimpleTypeEncodeAll ← NdrStubCall3 ← combase!CStdStubBuffer_Invoke`（无 CLR 帧）。原因是 `GetCanonicalFormatEtc` 把入参非空 `ptd`（调用方拥有、仅调用期有效）原样回传并返回了错误的 `0x00040170`；修复为 `o.ptd = NULL` + `DATA_S_SAMEFORMATETC=0x00040130` 后 Word 插入成功。同轮严格审核（对照 MS Learn / SDK 头文件）修正：`PAINTSTRUCT.rgbReserved` 缺 `ByValArray(32)`（托管 48 vs 原生 72 字节，`BeginPaint` 越界写）、`DV_E_DVASPECT=0x8004006B`（旧值 0x80040066 是 `DV_E_STGMEDIUM`）、`DataAdviseHolder` 清零存储的 `ptd` 并在 `SendOne` `finally` 中 `ReleaseStgMedium`、`IEnumFORMATETC/Next` 与 `IViewObject2/GetAdvise` 允许 NULL 输出指针、`Close` 把 0/1/2 当枚举而非位掩码、枚举项 `lindex=-1`、`GetExtent`/`GetMiscStatus` 校验 aspect、`SetAdvise` 校验并保留 `ADVF_ONLYONCE`、类工厂静态强引用。新增 `BoundaryTests`（纯逻辑边界）与 `ComBoundaryTests`（进程内 COM 边界），`ComContract` 扩展跨进程边界断言；`build.ps1` 默认 `/debug:full /optimize-` 生成 PDB（`-Release` 关闭）。
 - 2027-01-01 安装与激活路径：HKCU 每用户注册存在时优先于 HKLM（实测 HKCU 指向 `%LOCALAPPDATA%`、HKLM 指向 `Program Files` 时激活启动 `%LOCALAPPDATA%`），HKCU 缺失时回退到 HKLM；rpcss 会缓存 CLSID→`LocalServer32` 路径，改写注册表后可能仍启动旧 exe，删除 HKCU CLSID 键或重启后重新解析。`install.ps1` 每用户安装检测到 HKLM 注册会警告；更新代码后建议三处副本（`out`、`%LOCALAPPDATA%`、`Program Files`）保持同一构建哈希。
 - 2027-01-01 WebView2 GPU 沙箱：编辑器窗口空白 / 预览 15 秒超时，`Crashpad\reports\*.dmp` 异常码 `0x80000003`（`msedge.dll` 主动 `int 3`），`chrome_debug.log` 为 `GPU process exited unexpectedly: exit_code=-1073741790`（`0xC0000022`）9 次后 `FATAL: GPU process isn't usable`。`--disable-gpu` 无效，仅 `--disable-gpu-sandbox`（采用）或 `--no-sandbox`（更宽松，仅用于对照）有效；`EditorWindow.SharedEnvironment` 现在默认带 `--disable-gpu-sandbox`，并支持 `DRAWIO_OLE_BROWSER_ARGS` 覆盖全部附件参数、`DRAWIO_OLE_DIAG=1` + `--enable-logging --v=1` 产出浏览器日志。修复后 `EditorTests` 与 9 套件 `all` 均 `ALL PASS`。

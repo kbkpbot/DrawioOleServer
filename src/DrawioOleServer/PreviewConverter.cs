@@ -299,7 +299,6 @@ namespace DrawioOleServer
                             throw new InvalidOperationException("EMF->WMF replay failed (enum=" + ok + ", size=" + size + ")");
                         byte[] result = new byte[size];
                         GetMetaFileBitsEx(hmf, size, result);
-                        Program.LogWrite("EmfToWmf enum=" + ok + " wmf=" + size);
                         return result;
                     }
                     finally { DeleteMetaFile(hmf); }

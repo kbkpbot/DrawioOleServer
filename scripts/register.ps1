@@ -20,9 +20,14 @@ if (-not $ExePath) { $ExePath = Join-Path $root 'out\DrawioOleServer.exe' }
 $exe = "`"$ExePath`""
 $dllPath = Join-Path (Split-Path -Parent $ExePath) 'DrawioOleHandler.dll'
 $dll = "`"$dllPath`""
-$backupDir = Join-Path $env:LOCALAPPDATA 'DrawioOleServerAssoc'
+$backupDir = if ($Machine) { Join-Path $env:ProgramData 'DrawioOleServerAssoc' } else { Join-Path $env:LOCALAPPDATA 'DrawioOleServerAssoc' }
 $backupName = if ($Machine) { 'drawio-assoc-machine.json' } else { 'drawio-assoc-user.json' }
 $backup = Join-Path $backupDir $backupName
+if ($Machine -and -not (Test-Path $backup)) {
+  # Earlier builds stored the machine-wide backup per user; keep unregister compatible.
+  $legacy = Join-Path $env:LOCALAPPDATA (Join-Path 'DrawioOleServerAssoc' $backupName)
+  if (Test-Path $legacy) { $backup = $legacy }
+}
 
 function Set-Reg([string]$sub, [string]$name, [string]$value) {
   $k = $hive.CreateSubKey((Join-Path $hiveRoot $sub))
@@ -98,7 +103,6 @@ if ($Unregister) {
   Invoke-SafeRemove @("$base\DrawioOle.Document") -Recurse
   Invoke-SafeRemove @("$base\CLSID\$handler") -Recurse
   Invoke-SafeRemove @("$base\CLSID\$oleHandler") -Recurse
-  Set-Reg "CLSID\$clsid\InprocHandler32" '(default)' 'ole32.dll'
   Restore-DrawioAssoc
 } else {
   Backup-DrawioAssoc
@@ -126,13 +130,14 @@ if ($Unregister) {
     Set-Reg "CLSID\$oleHandler\InprocServer32" 'ThreadingModel' 'Apartment'
   } else {
     Set-Reg "CLSID\$clsid\InprocHandler32" '(default)' 'ole32.dll'
+    Invoke-SafeRemove @("$base\CLSID\$oleHandler") -Recurse
   }
   Set-Reg "CLSID\$clsid\ProgID" '(default)' 'DrawioOle.Document'
   Set-Reg "CLSID\$clsid\Insertable" '(default)' ''
-  # 131089 | OLEMISC_INSERTABLE (0x80000): exposes the class in Office's Insert Object list.
   Set-Reg "CLSID\$clsid\MiscStatus" '(default)' '0'
-  # 655376 = INSERTABLE | SIMPLEFRAME | CANTLINKINSIDE (no RECOMPOSEONRESIZE:
-  # Word locks InlineShape size when that bit is present).
+  # 655376 = OLEMISC_SETCLIENTSITEFIRST (0x20000) | OLEMISC_IGNOREACTIVATEWHENVISIBLE
+  # (0x80000) | OLEMISC_CANTLINKINSIDE (0x10). Must not contain
+  # OLEMISC_RECOMPOSEONRESIZE (0x1): Word locks InlineShape size when set.
   Set-Reg "CLSID\$clsid\MiscStatus\1" '(default)' '655376'
   Set-Reg "CLSID\$clsid\DefaultIcon" '(default)' "$exe,0"
   Set-Reg "CLSID\$clsid" 'DefaultExtension' '.drawio,Draw.io Diagram (.drawio)'

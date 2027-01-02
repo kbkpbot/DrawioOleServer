@@ -210,10 +210,10 @@ namespace DrawioOleServer
             Marshal.Release(ptr);
             try
             {
-                IntPtr end;
+                ulong end;
                 hr = stream.Seek(0, STREAM_SEEK_END, out end);
                 if (hr < 0) return null;
-                int size = end.ToInt32();
+                int size = checked((int)end);
                 stream.Seek(0, STREAM_SEEK_SET, out end);
                 byte[] result = new byte[size];
                 if (size == 0) return result;

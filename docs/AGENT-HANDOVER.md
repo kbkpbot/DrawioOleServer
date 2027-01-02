@@ -2,7 +2,7 @@
 
 > 面向接手本项目的智能体。目标是先建立正确的操作边界，再动手改代码。
 > 详细技术原理、踩坑史与决策依据见 `docs/HANDOVER.md`；需求权威来源见 `docs/superpowers/specs/2026-12-30-ole-drawio-server-design.md`。
-> 最后更新：2027-01-01（边界/COM 契约测试扩充、Word 崩溃根因修复、WebView2 GPU 沙箱兼容开关）。
+> 最后更新：2027-01-02（Word 连续两次双击激活保存回流修复、COM 接口参数审核、脚本/安装/清理修正）。
 
 ## 1. 一分钟概览
 
@@ -11,9 +11,9 @@
 当前仓库状态：
 
 - 分支 `main`，`origin = git@github.com:kbkpbot/DrawioOleServer.git`；已发布 GitHub Release `v1.3.2`（含 `DrawioOleServer-v1.3.2-win-x64.zip`），后续修复持续推送至 `main`。
-- 最近提交：`4551e23`（补齐 ProgID 级 Insertable/StdFileEditing 注册项，使对象进入 PowerPoint 插入列表）、`04ea823`（编辑器按屏幕工作区自适应大小）、`948de40`（`install.ps1` 支持 `-Dest` 任意盘符）、`b75eb80`（懒加载矢量预览与 OLE 激活规范改进）、`0e84f1b`（点 X 修改确认 + 32 语言）。
-- `.gitignore` 忽略 `vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`*.docx`、`.workbuddy/`，由脚本生成或用户放置，**不要提交**。
-- **验证边界（2027-01-01）**：9 个单元测试套件 `ALL PASS`（`ComContract`、`ComBoundaryTests`、`BoundaryTests`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`EditPropagationTests`）；Word 插入/激活已通过（根因是 `IDataObject::GetCanonicalFormatEtc` 返回 `DATA_S_SAMEFORMATETC` 时未把 `ptd` 置 NULL，导致 RPC 编组器释放悬空 `DVTARGETDEVICE*`、服务器 `0xc0000374`）；最新 `scripts/acceptance.ps1` 已重跑通过（`ACCEPTANCE PASS`，含 PowerPoint/WPS 集成、关闭重开、点 X 是/否/取消、编辑传播、离线流量实证、无服务器查看，详见 `docs/acceptance-notes.md`）。
+- 最近提交：`41790b8`（修复 Word 连续两次双击激活保存写回为空）、`a79bbcb`（支持 Word 右键 Open 发送的注册表自定义动词 1）、`64094cf`（自定义 in-process OLE handler 实验，默认不启用）；更早包括 `2ced28c`（恢复 Word 由文件创建双击激活的 diagram XML）、`478d3d6`（规避 Word COM SaveAs2 挂起）等。
+- `.gitignore` 忽略 `vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`*.docx`、`*.vsdx`、`.workbuddy/`；仅 `fixtures/word-reactivate.docx` 与 `fixtures/*.drawio`（`fixtures/sample.drawio`、`fixtures/drawio-export.svg`）作为测试夹具跟踪。
+- **验证边界（2027-01-02）**：9 个单元测试套件 `ALL PASS`（`ComContract`、`ComBoundaryTests`、`BoundaryTests`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`EditPropagationTests`，`DRAWIO_OLE_DIAG=1` 约 10 秒）；`scripts/acceptance.ps1` 全量回归 `ACCEPTANCE PASS`（479 秒，含 PowerPoint/WPS 集成、关闭重开、点 X 是/否/取消、编辑传播、离线流量实证、Word 连续两次双击保存、Excel/WPS 表格/文字、无服务器查看，详见 `docs/acceptance-notes.md`）。
 - **WebView2 GPU 沙箱**：`EditorWindow.SharedEnvironment` 现在固定追加 `--disable-gpu-sandbox`。部分 Win10 + 显卡驱动组合下 GPU 进程的沙箱启动被系统拒绝（`0xC0000022`），Chromium 重试 9 次后 `FATAL: GPU process isn't usable` 并主动 `int 3`，表现为**编辑器窗口一片空白**且隐藏预览 WebView 15 秒超时。排查时可用环境变量 `DRAWIO_OLE_BROWSER_ARGS` 覆盖全部附加参数（如 `--no-sandbox` 对照），`DRAWIO_OLE_DIAG=1` + `DRAWIO_OLE_BROWSER_ARGS="--enable-logging --v=1"` 会在 `%TEMP%\drawio-ole-server-wv2-<pid>\EBWebView\chrome_debug.log` 留下浏览器日志。
 
 ## 2. 接手后的阅读顺序
@@ -30,9 +30,9 @@
 - CLSID `{9C4A6E10-3B7D-4F25-8A91-2E6D5B8C0F13}`、ProgID `DrawioOle.Document`、持久处理器 `{2F1A9E40-8B31-4C7D-9E52-6A1B3C4D5E60}`。
 - `InprocHandler32 = ole32.dll` 必须注册；缺失时 `OleCreate`/Office 插入报 `REGDB_E_CLASSNOTREG`，但 `CoCreateInstance` 仍成功，极难排查。
 - `.drawio` 的 `PersistentHandler` + `PersistentAddinsRegistered\{89BCB740-6119-101A-BCB7-00DD010655AF}` 让 Office/WPS「由文件创建」走 `IPersistFile`。
-- `MiscStatus\1 = 655376`（`INSERTABLE | SIMPLEFRAME | CANTLINKINSIDE`）**不得包含 `OLEMISC_RECOMPOSEONRESIZE (0x1)`**：Word 见此位会锁定 OLE 预览尺寸、忽略 `InlineShape.Width/Height` 缩放；`GetMiscStatus` 与注册表必须一致，`scripts/test-word-resize.ps1` 为回归。
-- 自定义 in-process handler（`src/OleHandler/DrawioOleHandler.cpp`）为实验特性，默认不启用（`InprocHandler32=ole32.dll`）：启用会令 WPS 插入超时且仍未解决 Word 文件插入保存回流，勿默认打开 `register.ps1 -UseCustomHandler`。
-- Word「由文件创建」激活时可能新建未调用 `IPersistStorage::Load` 的 `DrawioOleObject`，由 `RememberWordData`/`RestoreWordActivationData` 仅对 Word 未初始化实例恢复最近载入的 XML（显示正确）；但该实例无 `IStorage`，Word 默认处理程序不委派 `Save`，故 `.docx` 中 `oleObject1.bin` 仍可能为 0 B，属待解的 OLE 激活架构问题，详见 `docs/acceptance-notes.md`。
+- `MiscStatus\1 = 655376`（按 `oleidl.h`：`OLEMISC_SETCLIENTSITEFIRST 0x20000 | OLEMISC_IGNOREACTIVATEWHENVISIBLE 0x80000 | OLEMISC_CANTLINKINSIDE 0x10`）**不得包含 `OLEMISC_RECOMPOSEONRESIZE (0x1)`**：Word 见此位会锁定 OLE 预览尺寸、忽略 `InlineShape.Width/Height` 缩放；`GetMiscStatus` 与注册表必须一致，`scripts/test-word-resize.ps1` 为回归。`Insertable` 是注册表键，不存在 `OLEMISC_INSERTABLE`。
+- 自定义 in-process handler（`src/OleHandler/DrawioOleHandler.cpp`）为实验特性，默认不启用（`InprocHandler32=ole32.dll`）：启用会令 WPS 插入超时，勿默认打开 `register.ps1 -UseCustomHandler`；重新注册默认分支会清理 `CLSID\$oleHandler` 残留键，诊断日志仅在设置 `DRAWIO_OLE_HANDLER_LOG=1` 时写入 `%TEMP%\drawio-ole-handler.log`。
+- Word「由文件创建」双击编辑保存回流已修复（`41790b8`）：编辑窗口关闭后不再发送 `OnShowWindow(false)`/`SendOnClose`，连续两次双击编辑均能把 XML 写回 `word/embeddings/oleObject1.bin`，见 `scripts/test-word-reactivate.ps1`。`RememberWordData`/`RestoreWordActivationData` 仍用于为 Word COM 路径下未调用 `IPersistStorage::Load` 的激活实例恢复显示 XML；`scripts/test-word-file-insert.ps1`（`AddOLEObject('DrawioOle.Document', file, $false)` 诊断）仍失败，不纳入验收。
 - Word COM 自动化不要用 `$sh.OLEFormat.Activate()`（wdOLEVerbPrimary 使 Word 进入就地激活态，`SaveAs2` 会间歇死锁）；改用 `DoVerb(-2)`（wdOLEVerbOpen）、`Options.SaveInterval = 0`、显式 `[string]` 路径，且保存退出后不要调用 `DoVerb(-3)`（会导致 0 字节 oleObject1.bin）。见 `scripts/test-word-edit.ps1`。
 - 隐藏预览 WebView2 在 DPI 感知下 `view.scale` 可能为 0.01，draw.io 33.x `getSvg()` 会以 `F=1/scale=100` 导出并丢弃细线/曲线/虚线；`EmbedBridge.ExportSvg` 必须先调用 `window.__oleSetPreviewScale(1)` 重置视图缩放。
 - draw.io 33.x 导出 SVG 带 `light-dark(rgb(...), rgb(...))` 与 `var(--ge-adaptive-fg, ...)`；SVG.NET 3.4.8（最新稳定版）不识别这些值会把浅色填充渲染为黑色，必须经 `SvgNetPreviewConverter.NormalizeAdaptiveColors` 归一化为浅色模式后再交给 Svg.NET。
@@ -41,7 +41,7 @@
 - 要让对象出现在 Office「插入 → 对象 → 新建」列表：① 必须 **HKLM 机器级注册**（`install.ps1 -Machine`，可用 `-Dest` 指定任意盘符）；② 必须在 **ProgID 直接子项** `DrawioOle.Document` 下注册 `Insertable`、`DocObject=0`、`protocol\StdFileEditing\server`/`verb\0`；仅写 CLSID 子项不会出现在列表（MSDN `OleUIInsertObject` / `Protocol\StdFileEditing`）。`register.ps1` 接受 `-ExePath`，`install.ps1` 传入实际安装路径。
 - **COM 路径解析与缓存**：HKCU 每用户注册存在时优先于 HKLM（`HKCR` 合并视图，实测 10:22：HKCU 指向 `%LOCALAPPDATA%`、HKLM 指向 `Program Files` 时，实际激活启动 `%LOCALAPPDATA%` 副本）；HKCU 键缺失时回退到 HKLM 的 `C:\Program Files\DrawioOleServer\DrawioOleServer.exe`。但 rpcss 会缓存 CLSID→`LocalServer32` 路径：改写注册表后可能仍启动旧路径，删除 HKCU 的 CLSID 键或重启（等待缓存失效）才会重新解析；这正是之前「注册改了却仍启动 `out\DrawioOleServer.exe`」的原因。因此更新代码后应把 `out`、`%LOCALAPPDATA%` 与 `Program Files` 三处副本保持同一构建（`install.ps1` 更新 HKCU，管理员 `install.ps1 -Machine` 更新 HKLM；每用户安装检测到 HKLM 会打印警告）。
 - 写注册表默认值必须用 `[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(...).SetValue('', ...)`；`Set-ItemProperty -Name '(default)'` 在新键上静默失败。
-- `register.ps1` 首次注册前备份 `.drawio` 原关联到 `%LOCALAPPDATA%\DrawioOleServerAssoc\`，用户改动关联后刷新备份，反注册按备份精确恢复。**禁止直接 `Remove-Item "$base\.drawio" -Recurse`**，那会删除用户原有 draw.io Desktop 关联。
+- `register.ps1` 首次注册前备份 `.drawio` 原关联到 `%LOCALAPPDATA%\DrawioOleServerAssoc\`（`-Machine` 使用 `%ProgramData%\DrawioOleServerAssoc\`，并兼容读取旧版放在 `%LOCALAPPDATA%` 的 machine 备份），用户改动关联后刷新备份，反注册按备份精确恢复。**禁止直接 `Remove-Item "$base\.drawio" -Recurse`**，那会删除用户原有 draw.io Desktop 关联。
 
 ### 3.2 线程、窗口与生命周期
 - OLE 调用落在 MTA RPC 线程；WebView2 与窗口操作必须在 STA 主线程，经 `Program.RunOnSta(Action)` 封送；已在 STA 线程时直接执行避免自锁。
@@ -61,7 +61,7 @@
 
 ### 3.4 预览与依赖
 - 预览唯一来源是 draw.io 导出官方 SVG（隐藏 `PreviewRenderer` 或编辑器 `save/export`），再经 SVG.NET 转真矢量 EMF + WMF；自绘 `XmlToSvg` 已删除，导出失败时保留原预览；编辑器 `WM_DESTROY` 时 `ForceRefreshPreview()` 强制重生成。SVG.NET 3.4.8 中文粗体失真由 `RegisterLocalizedFonts()` 动态注册本机中英字体别名解决（勿用描边合成粗体）。
-- OLE 通知严格按 MSDN / DsoFramer 协议（\AdviseHolders.cs\）：\SendOnDataChange\（内部调用 \GetData(CF_METAFILEPICT)\ 供默认处理程序刷新缓存）→ \OnViewChange\ → \SaveObject\ → \SendOnSave\ → \RequestNewObjectLayout\；勿用 \CreateOleAdviseHolder\（STA 对象在 MTA RPC 线程 QI 失败）。
+- OLE 通知严格按 MSDN / DsoFramer 协议（\AdviseHolders.cs\）：\SendOnDataChange\（内部调用 \GetData(CF_METAFILEPICT)\ 供默认处理程序刷新缓存）→ \OnViewChange\ → \SaveObject\ → \SendOnSave\ → \RequestNewObjectLayout\；编辑窗口关闭不再发送 `OnShowWindow(false)`/`OnClose`，仅在容器调用 `IOleObject::Close` 时由 `HideIfShown()` 发送 `OnShowWindow(false)`；勿用 \CreateOleAdviseHolder\（STA 对象在 MTA RPC 线程 QI 失败）。
 - 随包依赖缺一不可：`Svg.dll` 3.4.8 (MS-PL)、`ExCSS.dll` 4.2.3、`System.Memory.dll` 4.0.1.2、`System.Runtime.CompilerServices.Unsafe.dll` 4.0.4.1、`System.Numerics.Vectors.dll` 4.1.4.0。缺 `System.Numerics.Vectors` 时 `SvgUnitConverter.Parse` 静默失败，带小数坐标的 `<rect>` 全变 0 导致填充丢失；`PreviewSelfCheck` 启动自检。
 - `IDataObject` 同时提供 `CF_ENHMETAFILE`（真矢量 EMF）与 `CF_METAFILEPICT`（EMF GDI 记录重放为 WMF）；PowerPoint/WPS 保存刷新预览实际请求 `CF_METAFILEPICT`，只给 cf=14 不会更新 `ppt/media/image*.emf`。
 - 每个服务器进程独立 WebView2 user-data 目录 `%TEMP%\drawio-ole-server-wv2-<pid>`；启动与退出时 `Program.CleanupWebView2Temp()` 清理本进程及 owner pid 已退出的陈旧目录。
@@ -84,7 +84,7 @@
 | `build.ps1` | Roslyn 编译 Server/Tests，同步 `vendor`/`webapp`/`fixtures` 到 `out/` | 每次构建都会同步 `out/webapp` |
 | `verify-offline.ps1` | 只读校验 | 安全 |
 | `register.ps1` / `-Unregister` | 写/恢复 HKCU 或 HKLM 注册表与 `.drawio` 关联 | 首次注册会写备份文件；反注册按备份恢复 |
-| `verify-registry.ps1` | 只读校验 22 项键值（含 ProgID 级 Insertable/StdFileEditing） | 安全 |
+| `verify-registry.ps1` | 只读校验默认 24 项键值（含 `.drawio` 关联、`DrawioOle.Document` 默认值、持久处理器 CLSID；`-UseCustomHandler` 时 27 项） | 安全 |
 | `install.ps1` / `-Uninstall` | 默认安装到 `%LOCALAPPDATA%\DrawioOleServer`（`-Machine` 为 `%ProgramFiles%\DrawioOleServer`），可 `-Dest` 指定任意目录，复用 `register.ps1 -ExePath` | 卸载需传相同 `-Machine`/`-Dest`；精确恢复 `.drawio` 原关联；复制最新 EXE 后须重跑以更新已安装版本 |
 | `_test-run.ps1` | 运行测试，超时强杀 Tests.exe 与新服务器进程 | 需先 `. scripts\_test-run.ps1` 再 `Invoke-TestSuite @('all')` |
 | `verify-offline-traffic.ps1` | 启动 PowerPoint 完成插入/激活/保存，采样 WebView2 TCP 并解析 Chromium net-log；临时设置 `DRAWIO_OLE_DIAG=1`/`DRAWIO_OLE_NETLOG` | 需无残留 PowerPoint 自动化实例，否则 net-log 不生成；全量验收中安排在所有 Office 步骤之前 |
@@ -118,17 +118,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine [-Dest D:\Apps\DrawioOleServer]
 
 # 生成本地 ZIP 发行包
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.2.0
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.2
 ```
 
 构建环境：Windows、VS 2022（任意版本，由 `vswhere` 自动发现 Roslyn `csc.exe`）、.NET Framework 4.7.2+ 引用程序集、Python 3（解包 `app.asar`）、draw.io Desktop、WebView2 Evergreen Runtime。
 
 ## 6. 验证基线与待办
 
-已验证（最新，2027-01-01）：`Invoke-TestSuite @('all')` → 9 个套件 `ALL PASS`（约 40 秒，含 `BoundaryTests` 纯逻辑边界、`ComBoundaryTests` 进程内 COM 边界、`ComContract` 跨进程契约；Word 崩溃根因修复后 Word 插入/激活通过）。最新：完整 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（2027-01-01，4m42s，含 PowerPoint/WPS 集成、关闭重开、点 X 是/否/取消、编辑传播、离线流量实证、无服务器查看）；Word `InlineShapes.AddOLEObject('DrawioOle.Document')` 冒烟通过；`verify-offline.ps1` 与 `verify-offline-traffic.ps1`（Chromium net-log 实证零外部内容请求）；`.drawio` 关联备份/恢复；`-Dest` 自定义盘符安装/卸载；200% 缩放下编辑器窗口自适应为 2073×1404（物理像素）。验收脚本已加固：`Invoke-SafeRemove` 存在性守卫避免重复运行时 safe-delete 对不存在文件 fail-closed，瞬时 GUI 错误加入重试名单。
+已验证（最新，2027-01-02）：`DRAWIO_OLE_DIAG=1` 下 `DrawioOleServer.Tests.exe all` → 9 个套件 `ALL PASS`（约 10 秒，含新增 `GetMoniker(UNASSIGN)` 断言与 `IViewObject2.Draw(dwContinue: UIntPtr)` 合约）。完整 `scripts/acceptance.ps1` → `ACCEPTANCE PASS`（2027-01-02，479 秒，含 PowerPoint/WPS 集成、关闭重开、点 X 是/否/取消、编辑传播、离线流量实证、Word 连续两次双击保存 `test-word-reactivate.ps1`、Excel/WPS 表格/文字、无服务器查看）；`test-register-rollback.ps1` 通过；`test-word-edit.ps1`/`test-editor-edit-propagation.ps1`/`verify-content-fit.ps1` 定向通过；临时 Release ZIP 布局经 `install.ps1` 安装/卸载验证；全部 `.ps1`/`build.ps1` PowerShell 5.1 解析 0 错误且纯 ASCII。`verify-offline.ps1` 与 `verify-offline-traffic.ps1`（Chromium net-log 实证零外部内容请求）；`.drawio` 关联备份/恢复；`-Dest` 自定义盘符安装/卸载。验收脚本已加固：`Invoke-SafeRemove` 存在性守卫避免重复运行时 safe-delete 对不存在文件 fail-closed，瞬时 GUI 错误加入重试名单。
 
 待办（按优先级）：
-1. Word 手工双击编辑+保存回流终验（自动化已验证插入/激活与 PowerPoint 编辑传播）；若改动产品源码后需同步三处安装副本（`out`、`%LOCALAPPDATA%`、`Program Files`），注意非确定性编译会导致各次构建哈希不同，功能一致即可。
+1. Word 连续两次双击编辑保存已由 `scripts/test-word-reactivate.ps1` 自动化覆盖；若改动产品源码后需同步三处安装副本（`out`、`%LOCALAPPDATA%`、`Program Files`），注意非确定性编译会导致各次构建哈希不同，功能一致即可。
 2. 200% 系统缩放下 PowerPoint 缓存 EMF 留白（已知 PowerPoint 缓存转换限制；100% 缩放完全贴合）；WPS 对文件名含多个 `.` 的 `.drawio` 解析缺陷（用 `scripts/_sample.ps1` 规避）；WMF 回退不保留 EMF+ 专有记录；仅 x64，无 MSI/签名。
 3. `IDataObject::GetDataHere` 在错误 `tymed` 时由 RPC 封送层先返回 `DV_E_TYMED`（`0x80040069`），进程内才走到实现返回 `DV_E_FORMATETC`；跨进程测试只断言错误路径 HRESULT 为负/非 S_OK，具体值以进程内测试为准。
 

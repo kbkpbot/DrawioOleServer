@@ -32,9 +32,11 @@ function Find-VisualStudio {
 }
 $asar = if ($Asar) { $Asar } else { Find-DrawioAsar }
 if (-not (Test-Path $asar)) { throw "app.asar not found: $asar" }
+$env:DRAWIO_ASAR_PATH = $asar
+$env:DRAWIO_WEBAPP_PATH = $webapp
 $py = @"
 import json, os
-p = r'$asar'; out = r'$webapp'
+p = os.environ['DRAWIO_ASAR_PATH']; out = os.environ['DRAWIO_WEBAPP_PATH']
 with open(p,'rb') as f:
     f.read(16)
     hdr,end = json.JSONDecoder().raw_decode(f.read(1400000).decode('utf-8',errors='replace'))
@@ -54,6 +56,7 @@ extract(node,'')
 print('webapp extracted')
 "@
 $py | python -
+Remove-Item Env:DRAWIO_ASAR_PATH, Env:DRAWIO_WEBAPP_PATH -ErrorAction SilentlyContinue
 if (-not (Test-Path (Join-Path $webapp 'index.html'))) { throw 'webapp extraction failed' }
 
 # Neutralize external URL placeholders inherited from the desktop build (fully offline mode)

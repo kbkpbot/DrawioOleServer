@@ -7,7 +7,7 @@
 | 项目 | 结果 |
 | --- | --- |
 | 依赖准备与构建 | 解包 draw.io webapp v33.0.9；6 个 vendor DLL 版本匹配（`System.Memory 4.0.1.2`、`Unsafe 4.0.4.1`）；`DrawioOleServer.exe` 编译为 x64 winexe |
-| 注册校验 | 2026-12-30 基线 13 项；当前 22 项（含 `InprocHandler32=ole32.dll`、`MiscStatus\1=655376`、`DrawioOle.Document\Insertable` 与 `protocol\StdFileEditing`、`Verb\0/\1`） |
+| 注册校验 | 2026-12-30 基线 13 项；当前默认 24 项（`-UseCustomHandler` 时 27 项，含 `InprocHandler32=ole32.dll`、`MiscStatus\1=655376`、`.drawio` 关联、`DrawioOle.Document\Insertable` 与 `protocol\StdFileEditing`、`Verb\0/\1`） |
 | COM 契约 | 7 个 OLE 接口查询、`OleCreate`、`CF_ENHMETAFILE`（4412 字节真矢量 EMF）全部通过 |
 | 存储与预览 | `DiagramData` 序列化往返；SVG.NET 预处理 `<foreignObject>` 后输出 4412 字节矢量 EMF，`preview-check.png` 目视确认圆角矩形与文字；PNG 回退 6120 字节 |
 | STA/编辑器 | `RunOnSta` STA 线程直接执行无自锁；独立窗口经 `SetVirtualHostNameToFolderMapping` 加载本地 webapp，embed 协议 `init → load → export(svg) → export(png)` 完整跑通 |
@@ -195,7 +195,7 @@
 
 - **现象**：Word 中插入 `DrawioOle.Document` 后，`InlineShape.Width/Height` 赋值无效，VML `style` 固定为 `width:67.5pt;height:22.5pt`，无法缩放预览图。
 - **根因**：`MiscStatus\1=655377` 含 `OLEMISC_RECOMPOSEONRESIZE (0x1)`；Word 将该位解释为「对象按自身首选尺寸重绘」，因而在缩放请求时重新向服务器取 `CF_ENHMETAFILE` 并重置回原始尺寸。Word 在每次设置 Width/Height 时确实发起 `IDataObject::GetData(cf=14)` 可佐证。
-- **修复**：从 `GetMiscStatus` 与 `register.ps1`/`verify-registry.ps1` 移除该位，改为 `MiscStatus\1=655376`（`INSERTABLE | SIMPLEFRAME | CANTLINKINSIDE`）；`ComBoundaryTests` 同步更新断言。
+- **修复**：从 `GetMiscStatus` 与 `register.ps1`/`verify-registry.ps1` 移除该位，改为 `MiscStatus\1=655376`（2027-01-02 核对 `oleidl.h` 更正命名：`SETCLIENTSITEFIRST 0x20000 | IGNOREACTIVATEWHENVISIBLE 0x80000 | CANTLINKINSIDE 0x10`，数值不变；不存在 `OLEMISC_INSERTABLE`/`OLEMISC_SIMPLEFRAME=0x20000`）；`ComBoundaryTests` 同步更新断言。
 - **验证**：`scripts/test-word-resize.ps1` 实测 `400×240 pt` 缩放成功并持久化到 `word/document.xml`（EMF 4412 B 矢量预览保留）；9 套件 `ALL PASS`；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（PowerPoint/WPS 无回归）。
 
 ## 2027-01-02 Word 连续两次双击激活保存修复
@@ -210,3 +210,22 @@
   - 新增 `scripts/test-word-reactivate.ps1`（纯 ASCII，60 秒 watchdog，fixture `fixtures/word-reactivate.docx`）：在 Word 中连续两次真实双击编辑器，分别移动图形（`Ctrl+A` + 光标右移 3/6 次）+ `Ctrl+S` 保存退出，每次 `$doc.Save()` 后断言 `word/embeddings/oleObject1.bin` 非空（>1000 B）且内嵌 `mxfile` XML 哈希相对上一次发生变化；实测 `After1 bin=437248 xml=65EE7CA4B7D5`、`After2 bin=437248 xml=C99BB56A131F`，`OK Word double activation saves edits on first and second activation`。
   - 定向验证（未跑全量回归）：`scripts/test-word-edit.ps1`（OK，EMF 128 B / bin 4096 B）、`scripts/test-word-resize.ps1`（OK）、`scripts/test-reopen-editor.ps1` 与 `scripts/test-close-editor.ps1`（PowerPoint 通过）、`scripts/test-reopen-editor-wps.ps1` 与 `scripts/test-close-editor-wps.ps1`（WPS 通过）、`scripts/test-editor-edit-propagation.ps1`（PowerPoint EMF 4412→128 B 通过）。
   - 说明：`scripts/test-word-file-insert.ps1` 为 Word COM `AddOLEObject('DrawioOle.Document', file, $false)` 诊断脚本（其新建激活实例无容器 `IStorage` 的旧限制），仍失败（emf=62500、bin=0），不在本次修复范围内且未纳入默认验收。
+
+## 2027-01-02 代码审核、接口参数核对与临时文件清理
+
+- **COM 接口参数核对**（对照 SDK `oleidl.h`/`objidl.h`/`ocidl.h`，详见 `docs/com-interface-audit.md` §3.1）：
+  - `IViewObject::Draw` 末参数 `dwContinue`：`uint` → `UIntPtr`（`ULONG_PTR`）。
+  - `IStream::Seek` 输出 `plibNewPosition` 与 `IStream::CopyTo` 输出 `pcbRead`/`pcbWritten`：改为 `ulong`（`ULARGE_INTEGER` 8 字节）。
+  - `IOleInPlaceSite::GetWindowContext` 的 `lpFrameInfo` 改为 `ref`（`[in,out]`）；`Scroll` 改为按值 `Native.SIZE`。
+  - `IOleObject::GetMoniker` 仅对 `OLEGETMONIKER_ONLYIFTHERE (1)` 返回 `S_OK+NULL`，`UNASSIGN (3)` 等返回 `MK_E_UNAVAILABLE`。
+  - `IOleObject::DoVerb` 将 `EditorWindow.Open`/`OnShowWindow(true)` 纳入 `try/catch`，删除不可达 `try`。
+  - `MiscStatus\1=655376` 按 SDK 更正位名称为 `OLEMISC_SETCLIENTSITEFIRST 0x20000 | OLEMISC_IGNOREACTIVATEWHENVISIBLE 0x80000 | OLEMISC_CANTLINKINSIDE 0x10`（数值保持不变）；删除不存在的 `OLEMISC_INSERTABLE`/`OLEMISC_RECOMPOSEONRESIZE` 常量与未使用的 `BITMAPINFO`/`BITMAPINFOHEADER`/`IOleWindow` 声明；移除 `EmfToWmf` 调试日志。
+  - 实验性 `DrawioOleHandler.cpp`：修复初始引用计数、`InitNew` 误用 `Load`、失败路径泄漏、`Close` 错误日志参数；`EnsureServer` 区分 `InitNew/Load`；拒绝外部聚合；日志改为仅 `DRAWIO_OLE_HANDLER_LOG=1` 时写临时文件（`DoVerb` 维持委派默认处理程序的既有实测决策）。
+- **脚本与安装修复**：
+  - `install.ps1` 同时支持仓库 `out\` 布局与 Release ZIP 根目录布局（修复发行包安装失败），并在 `-Machine` 时提示 HKCU 覆盖风险；`make-release` 产物已用临时包实际验证安装/卸载。
+  - `verify-registry.ps1` 补齐 `.drawio` 默认值、`DrawioOle.Document` 默认值、持久处理器 CLSID、`-UseCustomHandler` 对应 `CLSID\$oleHandler` 键；默认注册分支清理残留 `CLSID\$oleHandler`；`-Machine` 关联备份改存 `%ProgramData%\DrawioOleServerAssoc`（兼容读取旧 `%LOCALAPPDATA%` 备份）。
+  - 修复 `verify-content-fit.ps1` 的 PowerShell 5.1 语法错误（`Find-OleEditorWindow()`）；修复 `test-word-edit.ps1` 硬编码的 `C:\Users\DDT\...` 与 `E:\OLE\...` 路径；删除 `test-editor-edit-propagation.ps1` 与 `_test-run.ps1` 重复的 `Get-ZipEntryBytes`；`build.ps1` 删除重复/未使用变量；`setup-dependencies.ps1` 通过环境变量向 Python 传递路径，避免单引号路径破坏解包脚本。
+  - 新增 `fixtures/sample.drawio` 并更新 `_sample.ps1`、`acceptance.ps1`、`verify-offline-traffic.ps1`、`verify-content-fit.ps1`、`capture-screenshots.ps1`、`test-word-file-insert.ps1`，修复干净克隆缺少 `.drawio` 样本时静默跳过 GUI 验收的问题；`.gitignore` 增加 `*.vsdx` 与 `!fixtures/*.drawio`/`!fixtures/word-reactivate.docx`。
+  - `test-register-rollback.ps1` 纳入注册/自定义 handler 切换/反注册/恢复全链路断言与 `finally` 状态恢复。
+- **临时文件清理**：清理 `.workbuddy/tmp`、`.superpowers/sdd`、`%TEMP%` 中的 OLE 诊断脚本/日志/临时 docx/剪贴板 bin，以及 `out/` 下非构建产物的测试临时输出（保留构建产物、依赖与历史 release ZIP）；未删除仓库根目录用户的 `.drawio/.vsdx/.pptx/.docx/.miora` 文件。
+- **验证**：全量脚本 PowerShell 5.1 解析 0 错误、纯 ASCII；`test-register-rollback.ps1` 通过；`DrawioOleServer.Tests.exe` 9 套件 `ALL PASS`（`DRAWIO_OLE_DIAG=1`，约 10 秒，含新增 `GetMoniker(UNASSIGN)` 断言）；定向 `test-word-edit.ps1`、`test-editor-edit-propagation.ps1`、`verify-content-fit.ps1` 通过；临时 Release ZIP 布局经 `install.ps1` 安装/卸载验证通过；`scripts/acceptance.ps1` 全量回归 `ACCEPTANCE PASS`（479 秒）。

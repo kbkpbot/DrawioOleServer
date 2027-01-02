@@ -39,17 +39,6 @@ $before = Join-Path $root 'out\edit-before.pptx'
 $after = Join-Path $root 'out\edit-after.pptx'
 Invoke-SafeRemove @($before, $after)
 
-function Get-ZipEntryBytes([string]$path, [string]$pattern) {
-  $z = [IO.Compression.ZipFile]::OpenRead($path)
-  try {
-    $e = $z.Entries | Where-Object { $_.FullName -like $pattern } | Select-Object -First 1
-    if (-not $e) { throw "Missing $pattern in $path" }
-    $ms = New-Object IO.MemoryStream
-    $s = $e.Open(); $s.CopyTo($ms); $s.Close()
-    return ,$ms.ToArray()
-  } finally { $z.Dispose() }
-}
-
 $ppt = New-PowerPointApplication
 try {
   $pres = $ppt.Presentations.Add(-1)

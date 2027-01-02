@@ -52,7 +52,7 @@ function Stop-StaleWord {
 # Word's OLE SaveAs2 occasionally hangs in COM automation; cap runtime at 90s.
 $watchdog = New-Object System.Threading.Timer({ param($s) Stop-StaleWord; Stop-Process -Id $PID -Force }, $null, 90000, [Threading.Timeout]::Infinite)
 
-$prog = 'C:\Users\DDT\AppData\Local\Temp\opencode\word-edit-progress.log'
+$prog = Join-Path $env:TEMP 'word-edit-progress.log'
 Set-Content $prog ''
 function Step([string]$m) { Add-Content $prog ("{0:HH:mm:ss.fff} {1}" -f (Get-Date), $m) }
 Get-CimInstance Win32_Process -Filter "Name='WINWORD.EXE'" |
@@ -84,7 +84,7 @@ try {
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($b.X,$b.Y,0,0,$b.Size)
-  $bmp.Save('E:\OLE\out\word-edit-check.png', [System.Drawing.Imaging.ImageFormat]::Png)
+  $bmp.Save((Join-Path $root 'out\word-edit-check.png'), [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()
   Step 'Screenshot saved'
   Start-Sleep -Seconds 5

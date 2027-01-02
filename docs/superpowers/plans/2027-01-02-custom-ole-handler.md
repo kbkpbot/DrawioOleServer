@@ -1,5 +1,7 @@
 # Custom In-Process OLE Handler Implementation Plan
 
+> **实施状态（2027-01-02）**：DLL 已实现但仅作为 opt-in 实验保留（`register.ps1 -UseCustomHandler`，默认仍为 `InprocHandler32=ole32.dll`）。实测 `DoVerb` 需委派聚合的默认处理程序（直连已加载 EXE 实例会使 Word `SaveAs2` 挂起），启用后 WPS 插入超时，不纳入验收；诊断日志默认关闭，需 `DRAWIO_OLE_HANDLER_LOG=1`。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make Word's "Insert → Object → Create from file" activation call `IPersistStorage::Load` on the EXE local server instance, so double-click edits the inserted diagram and saves it back into `.docx` instead of showing the default diagram and producing a 0-byte `oleObject1.bin`.

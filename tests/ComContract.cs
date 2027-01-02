@@ -182,10 +182,10 @@ static class ComContract
         Native.CoCreateInstance(ref clsid, IntPtr.Zero, Native.CLSCTX_LOCAL_SERVER, ref iidView, out viewRaw);
         IViewObject2 view = (IViewObject2)viewRaw;
         RunTests.Assert(view.Draw(2, -1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
-            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.DV_E_ASPECT,
+            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UIntPtr.Zero) == Native.DV_E_ASPECT,
             "IViewObject2.Draw rejects non-content aspect");
         RunTests.Assert(view.Draw(Native.DVASPECT_CONTENT, -1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
-            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.E_INVALIDARG,
+            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UIntPtr.Zero) == Native.E_INVALIDARG,
             "IViewObject2.Draw rejects NULL bounds/DC with E_INVALIDARG (windowed object)");
         Native.SIZE viewSize;
         RunTests.Assert(view.GetExtent(2, -1, IntPtr.Zero, out viewSize) == Native.DV_E_ASPECT,
@@ -260,7 +260,7 @@ static class ComContract
         RunTests.Assert(local.SetAdvise(Native.DVASPECT_CONTENT, Native.ADVF_NODATA, IntPtr.Zero) == Native.E_INVALIDARG,
             "SetAdvise rejects ADVF_NODATA");
         RunTests.Assert(local.Draw(2 /*DVASPECT_THUMBNAIL*/, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
-            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0) == Native.DV_E_ASPECT, "Draw rejects invalid aspect");
+            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UIntPtr.Zero) == Native.DV_E_ASPECT, "Draw rejects invalid aspect");
         var enFmt = new EnumFormatEtcImpl();
         IntPtr buf = Marshal.AllocHGlobal(2 * Marshal.SizeOf(typeof(Native.FORMATETC)));
         IntPtr cnt = Marshal.AllocHGlobal(4);

@@ -46,7 +46,7 @@ namespace DrawioOleServer
         {
             ppmk = IntPtr.Zero;
             // OLEGETMONIKER_ONLYIFTHERE (1): S_OK with NULL means no moniker exists.
-            return (dwAssign & 1) != 0 ? Native.S_OK : Native.MK_E_UNAVAILABLE;
+            return dwAssign == 1 ? Native.S_OK : Native.MK_E_UNAVAILABLE;
         }
         public int InitFromData(IntPtr pDataObject, int fCreation, uint dwReserved) { return Native.E_NOTIMPL; }
         // oleidl.h: GetClipboardData returns IDataObject**, not IUnknown**. Returning the
@@ -80,9 +80,12 @@ namespace DrawioOleServer
                         catch { ownerHwnd = IntPtr.Zero; }
                     }
                 }
-                bool opened = EditorWindow.Open(this, ownerHwnd);
-                if (opened) NotifyShowWindow(true);
-                try { return opened ? Native.S_OK : Native.E_FAIL; }
+                try
+                {
+                    bool opened = EditorWindow.Open(this, ownerHwnd);
+                    if (opened) NotifyShowWindow(true);
+                    return opened ? Native.S_OK : Native.E_FAIL;
+                }
                 catch (Exception ex) { Program.LogWrite("DoVerb open failed: " + ex); return Native.E_FAIL; }
             }
             if (iVerb == Native.OLEIVERB_SHOW) return Native.S_OK;
@@ -163,7 +166,7 @@ namespace DrawioOleServer
             // registered for DVASPECT_CONTENT == 1 in scripts/register.ps1).
             if (dwAspect != Native.DVASPECT_CONTENT) { pdwStatus = 0; return Native.DV_E_ASPECT; }
             // Keep in sync with MiscStatus\1 in scripts/register.ps1 (655376).
-            pdwStatus = Native.OLEMISC_INSERTABLE | Native.OLEMISC_SIMPLEFRAME |
+            pdwStatus = Native.OLEMISC_SETCLIENTSITEFIRST | Native.OLEMISC_IGNOREACTIVATEWHENVISIBLE |
                 Native.OLEMISC_CANTLINKINSIDE;
             return Native.S_OK;
         }

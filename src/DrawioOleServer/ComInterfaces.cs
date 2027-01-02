@@ -32,10 +32,11 @@ namespace DrawioOleServer
         // Registry Verb\1 is registered as "&Open"; OLE custom verbs are positive numbers.
         // Word's right-click "Open" invokes DoVerb(1) rather than OLEIVERB_OPEN (-2).
         public const int OLEIVERB_CUSTOM_OPEN = 1;
-        public const uint OLEMISC_RECOMPOSEONRESIZE = 0x1;
+        // oleidl.h OLEMISC values. 655376 below is SETCLIENTSITEFIRST |
+        // IGNOREACTIVATEWHENVISIBLE | CANTLINKINSIDE (no RECOMPOSEONRESIZE 0x1).
         public const uint OLEMISC_CANTLINKINSIDE = 0x10;
-        public const uint OLEMISC_SIMPLEFRAME = 0x20000;
-        public const uint OLEMISC_INSERTABLE = 0x80000;
+        public const uint OLEMISC_SETCLIENTSITEFIRST = 0x20000;
+        public const uint OLEMISC_IGNOREACTIVATEWHENVISIBLE = 0x80000;
         public const uint DVASPECT_CONTENT = 1;
         public const uint TYMED_HGLOBAL = 1;
         public const uint TYMED_MFPICT = 32;
@@ -129,15 +130,6 @@ namespace DrawioOleServer
             public uint fuFlags;
             public uint grfAttribs;
         }
-        [StructLayout(LayoutKind.Sequential)]
-        public struct BITMAPINFOHEADER
-        {
-            public uint biSize; public int biWidth, biHeight; public ushort biPlanes, biBitCount;
-            public uint biCompression, biSizeImage; public int biXPelsPerMeter, biYPelsPerMeter;
-            public uint biClrUsed, biClrImportant;
-        }
-        [StructLayout(LayoutKind.Sequential)]
-        public struct BITMAPINFO { public BITMAPINFOHEADER bmiHeader; public uint bmiColors; }
         [StructLayout(LayoutKind.Sequential)]
         public struct METAFILEPICT { public int mm; public int xExt; public int yExt; public IntPtr hMF; }
 
@@ -260,7 +252,7 @@ namespace DrawioOleServer
     [ComImport, Guid("00000127-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IViewObject2
     {
-        [PreserveSig] int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, uint dwContinue);
+        [PreserveSig] int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, UIntPtr dwContinue);
         [PreserveSig] int GetColorSet(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, out IntPtr pColorSet);
         [PreserveSig] int Freeze(uint dwDrawAspect, int lindex, IntPtr pvAspect, out uint pdwFreeze);
         [PreserveSig] int Unfreeze(uint dwFreeze);
@@ -282,13 +274,6 @@ namespace DrawioOleServer
         [PreserveSig] int DAdvise(ref Native.FORMATETC pformatetc, uint advf, IntPtr pAdvSink, out uint pdwConnection);
         [PreserveSig] int DUnadvise(uint dwConnection);
         [PreserveSig] int EnumDAdvise(out IntPtr ppenumAdvise);
-    }
-
-    [ComImport, Guid("00000114-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    public interface IOleWindow
-    {
-        [PreserveSig] int GetWindow(out IntPtr phwnd);
-        [PreserveSig] int ContextSensitiveHelp(int fEnterMode);
     }
 
     [ComImport, Guid("00000113-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -322,8 +307,8 @@ namespace DrawioOleServer
         [PreserveSig] int CanInPlaceActivate();
         [PreserveSig] int OnInPlaceActivate();
         [PreserveSig] int OnUIActivate();
-        [PreserveSig] int GetWindowContext(out IntPtr ppFrame, out IntPtr ppDoc, out Native.RECT lprcPosRect, out Native.RECT lprcClipRect, out Native.OLEINPLACEFRAMEINFO lpFrameInfo);
-        [PreserveSig] int Scroll(int dx, int dy);
+        [PreserveSig] int GetWindowContext(out IntPtr ppFrame, out IntPtr ppDoc, out Native.RECT lprcPosRect, out Native.RECT lprcClipRect, ref Native.OLEINPLACEFRAMEINFO lpFrameInfo);
+        [PreserveSig] int Scroll(Native.SIZE scrollExtant);
         [PreserveSig] int OnUIDeactivate(int fUndoable);
         [PreserveSig] int OnInPlaceDeactivate();
         [PreserveSig] int DiscardUndoState();
@@ -395,9 +380,9 @@ namespace DrawioOleServer
     {
         [PreserveSig] int Read(IntPtr pv, uint cb, out uint pcbRead);
         [PreserveSig] int Write(IntPtr pv, uint cb, out uint pcbWritten);
-        [PreserveSig] int Seek(long dlibMove, uint dwOrigin, out IntPtr plibNewPosition);
+        [PreserveSig] int Seek(long dlibMove, uint dwOrigin, out ulong plibNewPosition);
         [PreserveSig] int SetSize(long libNewSize);
-        [PreserveSig] int CopyTo(IStream pstm, long cb, out uint pcbRead, out uint pcbWritten);
+        [PreserveSig] int CopyTo(IStream pstm, long cb, out ulong pcbRead, out ulong pcbWritten);
         [PreserveSig] int Commit(uint grfCommitFlags);
         [PreserveSig] int Revert();
         [PreserveSig] int LockRegion(long libOffset, long cb, uint dwLockType);

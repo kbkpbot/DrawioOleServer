@@ -44,10 +44,10 @@ public class ShotWin {
 '@
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $root 'scripts\_test-run.ps1')
+. (Join-Path $root 'scripts\_sample.ps1')
 $imgDir = Join-Path $root 'docs\images'
 New-Item -ItemType Directory -Force $imgDir | Out-Null
-$sample = Get-ChildItem (Join-Path $root '*.drawio') | Sort-Object Length | Select-Object -First 1
-if (-not $sample) { throw 'No .drawio sample found' }
+$sample = Get-Item (Get-SampleDiagram $root)
 
 function BringFront([IntPtr]$h) {
   if ($h -eq [IntPtr]::Zero) { return }

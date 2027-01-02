@@ -72,12 +72,11 @@ try {
   Run-Step 'scripts\verify-offline-traffic.ps1'
   Run-Step 'scripts\test-clipboard.ps1'
   . (Join-Path $root 'scripts\_test-run.ps1')
+  . (Join-Path $root 'scripts\_sample.ps1')
   Invoke-TestSuite @('editprop')
   Run-Step 'scripts\test-ppt.ps1'
   Run-Step 'scripts\test-ppt-edit.ps1'
-  $sample = Get-ChildItem (Join-Path $root '*.drawio') -ErrorAction SilentlyContinue |
-    Where-Object { $_.BaseName -notmatch '\.' } | Select-Object -First 1
-  if (-not $sample) { $sample = Get-ChildItem (Join-Path $root '*.drawio') -ErrorAction SilentlyContinue | Select-Object -First 1 }
+  $sample = Get-Item (Get-SampleDiagram $root)
   if ($sample) {
     Invoke-TestSuite @('realfile', $sample.FullName)
     Run-Step 'scripts\test-real-file.ps1'

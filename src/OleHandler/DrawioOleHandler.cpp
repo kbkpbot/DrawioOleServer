@@ -1,8 +1,9 @@
-// Custom in-process OLE handler for DrawioOle.Document (x64).
-// Aggregates OleCreateDefaultHandler for OLE cache/advise holders, and owns
-// IPersistStorage + IOleObject so Word's "Create from file" activation always
-// loads a fully initialized EXE local server instance from the container storage.
-// See docs/superpowers/plans/2027-01-02-custom-ole-handler.md.
+// Experimental in-process OLE handler for DrawioOle.Document (x64), opt-in only.
+// Aggregates OleCreateDefaultHandler for OLE cache/advise holders and forwards
+// IPersistStorage / IOleObject calls; DoVerb deliberately delegates to the default
+// handler (routing directly to the eager EXE server hung Word SaveAs2, see
+// docs/acceptance-notes.md). Not enabled by default; see
+// docs/superpowers/plans/2027-01-02-custom-ole-handler.md.
 #include <windows.h>
 #include <ole2.h>
 #include <oleidl.h>
@@ -19,13 +20,18 @@ static long g_refs = 0;
 
 static void Log(const char* msg, HRESULT hr = S_OK)
 {
+    if (GetEnvironmentVariableA("DRAWIO_OLE_HANDLER_LOG", nullptr, 0) == 0) return;
     char path[MAX_PATH];
-    GetTempPathA(MAX_PATH, path);
+    if (GetTempPathA(MAX_PATH, path) == 0 || strlen(path) + strlen("drawio-ole-handler.log") >= MAX_PATH) return;
     strcat_s(path, "drawio-ole-handler.log");
     FILE* f = nullptr;
     if (fopen_s(&f, path, "a") == 0 && f)
     {
-        fprintf(f, "[%lu:%lu] %s hr=0x%08lX\n", GetCurrentProcessId(), GetCurrentThreadId(), msg, (unsigned long)hr);
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        fprintf(f, "%02u:%02u:%02u.%03u [%lu:%lu] %s hr=0x%08lX\n",
+            st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
+            GetCurrentProcessId(), GetCurrentThreadId(), msg, (unsigned long)hr);
         fclose(f);
     }
 }
@@ -62,28 +68,28 @@ class CDrawioOleHandler : public IPersistStorage, public IOleObject
     IPersistStorage* m_serverPS = nullptr;
     IOleObject* m_serverOle = nullptr;
 
-    HRESULT EnsureServer()
+    HRESULT EnsureServer(bool initNew)
     {
         if (m_serverPS && m_serverOle) return S_OK;
         HRESULT hr = CoCreateInstance(CLSID_DRAWIO_SERVER, nullptr, CLSCTX_LOCAL_SERVER,
             IID_IPersistStorage, (void**)&m_serverPS);
         Log("CoCreateInstance(EXE server)", hr);
-        if (FAILED(hr)) return hr;
+        if (FAILED(hr)) { m_serverPS = nullptr; return hr; }
         if (m_stg)
         {
-            hr = m_serverPS->Load(m_stg);
-            Log("EXE server IPersistStorage::Load", hr);
-            if (FAILED(hr)) return hr;
+            hr = initNew ? m_serverPS->InitNew(m_stg) : m_serverPS->Load(m_stg);
+            Log(initNew ? "EXE server IPersistStorage::InitNew" : "EXE server IPersistStorage::Load", hr);
+            if (FAILED(hr)) { m_serverPS->Release(); m_serverPS = nullptr; return hr; }
         }
         hr = m_serverPS->QueryInterface(IID_IOleObject, (void**)&m_serverOle);
         Log("EXE server QI(IOleObject)", hr);
-        if (FAILED(hr)) return hr;
+        if (FAILED(hr)) { m_serverPS->Release(); m_serverPS = nullptr; m_serverOle = nullptr; return hr; }
         if (m_site) m_serverOle->SetClientSite(m_site);
         return S_OK;
     }
 
 public:
-    CDrawioOleHandler() : m_nd(this) {}
+    CDrawioOleHandler() : m_nd(this) { InterlockedIncrement(&g_refs); }
     ~CDrawioOleHandler()
     {
         if (m_serverOle) m_serverOle->Release();
@@ -149,7 +155,7 @@ public:
         m_stg = pStg; if (m_stg) m_stg->AddRef();
         HRESULT hr = m_defPS ? m_defPS->InitNew(pStg) : S_OK;
         Log("handler InitNew", hr);
-        if (SUCCEEDED(hr)) hr = EnsureServer();
+        if (SUCCEEDED(hr)) hr = EnsureServer(true);
         return hr;
     }
 
@@ -160,7 +166,7 @@ public:
         HRESULT hr = m_defPS ? m_defPS->Load(pStg) : S_OK;
         Log("handler Load (default handler)", hr);
         if (FAILED(hr)) return hr;
-        hr = EnsureServer();
+        hr = EnsureServer(false);
         Log("handler Load (EXE server ready)", hr);
         return hr;
     }
@@ -211,9 +217,10 @@ public:
     }
     STDMETHODIMP Close(DWORD dwSaveOption) override
     {
-        Log("handler Close", dwSaveOption);
         if (m_serverOle) m_serverOle->Close(dwSaveOption);
-        return m_defOle ? m_defOle->Close(dwSaveOption) : S_OK;
+        HRESULT hr = m_defOle ? m_defOle->Close(dwSaveOption) : S_OK;
+        Log("handler Close", hr);
+        return hr;
     }
     STDMETHODIMP SetMoniker(DWORD dwWhichMoniker, IMoniker* pmk) override
     { return m_defOle ? m_defOle->SetMoniker(dwWhichMoniker, pmk) : S_OK; }
@@ -227,7 +234,7 @@ public:
         HWND hwndParent, LPCRECT lprcPosRect) override
     {
         Log("handler DoVerb START", iVerb);
-        HRESULT hr = EnsureServer();
+        HRESULT hr = EnsureServer(false);
         Log("handler DoVerb EnsureServer", hr);
         if (FAILED(hr)) return hr;
         if (pActiveSite) SetClientSite(pActiveSite);
@@ -268,6 +275,7 @@ class CDrawioHandlerFactory : public IClassFactory
 {
     long m_ref = 1;
 public:
+    CDrawioHandlerFactory() { InterlockedIncrement(&g_refs); }
     STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override
     {
         if (!ppv) return E_POINTER;
@@ -282,7 +290,7 @@ public:
     {
         if (!ppvObject) return E_POINTER;
         *ppvObject = nullptr;
-        if (pUnkOuter && riid != IID_IUnknown) return CLASS_E_NOAGGREGATION;
+        if (pUnkOuter) return CLASS_E_NOAGGREGATION;
         auto* h = new CDrawioOleHandler();
         HRESULT hr = h->Init();
         if (FAILED(hr)) { h->Release(); return hr; }
@@ -291,7 +299,11 @@ public:
         return hr;
     }
     STDMETHODIMP LockServer(BOOL fLock) override
-    { if (fLock) InterlockedIncrement(&g_refs); else InterlockedDecrement(&g_refs); return S_OK; }
+    {
+        if (fLock) InterlockedIncrement(&g_refs);
+        else if (InterlockedDecrement(&g_refs) < 0) InterlockedIncrement(&g_refs);
+        return S_OK;
+    }
 };
 
 extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID) { return TRUE; }

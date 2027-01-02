@@ -69,9 +69,10 @@ namespace DrawioOleServer
             Program.LogWrite("IPersistStorage.Save fSameAsLoad=" + fSameAsLoad);
             EnsurePreview();
             Guid clsid = Program.CLSID;
+            // WriteClassStg is idempotent and keeps direct Save callers working (OleSave
+            // usually writes the CLSID); Save must not call IStorage::Commit and enters
+            // NoScribble mode until SaveCompleted.
             Native.WriteClassStg(pStgSave, ref clsid);
-            // objidl.h: Save does not call IStorage::Commit or write the CLSID, and puts the
-            // object into NoScribble mode until SaveCompleted.
             lock (m_sync) { OleStorage.SaveTo(pStgSave, m_data); m_dirty = false; m_storageMode = StorageMode.NoScribble; }
             return Native.S_OK;
         }

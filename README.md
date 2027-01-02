@@ -43,12 +43,14 @@ To uninstall (restores the previous `.drawio` association):
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall
 ```
 
+> Note: `v1.3.2` is the latest published Release. This checkout contains post-`v1.3.2` fixes (Word repeated double-click save-back, release ZIP installer layout, COM interface audit) that are not yet in that release artifact; build from this checkout or wait for the next release to get them.
+
 Requirements at runtime: Windows 10/11 x64, .NET Framework 4.8, and the **Microsoft Edge WebView2 Evergreen Runtime** (not redistributed; install it if missing). No administrator rights are needed for the default per-user install.
 
 ## Usage
 
-1. In PowerPoint / WPS, choose **Insert → Object → Create from file** and select a `.drawio` file (or **Create new → Draw.io Diagram** after machine-level registration).
-2. The diagram appears as a crisp vector object; double-click it to open the draw.io editor window.
+1. In Word / PowerPoint / WPS, choose **Insert → Object → Create from file** and select a `.drawio` file (or **Create new → Draw.io Diagram** after machine-level registration).
+2. The diagram appears as a crisp vector object; double-click it to open the draw.io editor window. This also works repeatedly in Word (editing, saving and reopening the same embedded object).
 3. Edit the diagram and click **Save & Exit** (or save and close the editor). The OLE XML, EMF/WMF preview and container notifications are updated automatically.
 
 ## Build from source
@@ -91,7 +93,7 @@ All PowerShell scripts are pure ASCII (Windows PowerShell 5.1 compatible). Detai
 
 ## Known limitations
 
-- Windows x64 only. Word, PowerPoint, Excel and WPS (Writer, Presentation, Spreadsheets) are all verified for insert, activate, edit and save-back; the hidden WebView2 preview renderer passes `--disable-gpu-sandbox` by default to work around GPU-process sandbox rejections (`0xC0000022`) on some Windows 10 / driver combinations (override with `DRAWIO_OLE_BROWSER_ARGS`).
+- Windows x64 only. Word, PowerPoint, Excel and WPS (Writer, Presentation, Spreadsheets) are all verified for insert, activate, edit and save-back; Word repeated double-click editing is covered by `scripts/test-word-reactivate.ps1`. The experimental in-process OLE handler (`register.ps1 -UseCustomHandler`) is disabled by default and not recommended. Word's COM diagnostic path `InlineShapes.AddOLEObject('DrawioOle.Document', file, $false)` still creates an activation instance without container storage; prefer **Create from file** / **Create new** UI paths. The hidden WebView2 preview renderer passes `--disable-gpu-sandbox` by default to work around GPU-process sandbox rejections (`0xC0000022`) on some Windows 10 / driver combinations (override with `DRAWIO_OLE_BROWSER_ARGS`).
 - At Windows display scaling above 100 %, PowerPoint's conversion of `CF_METAFILEPICT` into its cached EMF can double the frame while keeping 96-DPI records, leaving blank margins around the drawing. At 100 % scaling the preview fits the content tightly (see `scripts/verify-content-fit.ps1`).
 - WPS cannot open `.drawio` file names containing multiple dots (e.g. `图1.15_model.drawio`); PowerPoint is unaffected.
 

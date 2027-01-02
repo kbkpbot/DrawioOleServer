@@ -1,6 +1,6 @@
 # OLE 官方接口契约审核（2027-01-01）
 
-依据 Microsoft Learn 上 `oleidl.h` / `objidl.h` 的接口说明，逐项核对 `src/DrawioOleServer` 的 16 个 COM 接口声明（GUID、方法顺序、参数封送）与方法实现，并用 `tests/ComContract.cs`、`tests/ComBoundaryTests.cs`、`tests/BoundaryTests.cs` 做进程内与跨进程双向验证。
+依据 Windows SDK `oleidl.h` / `objidl.h` 的接口说明，逐项核对 `src/DrawioOleServer` 的 15 个 COM 接口声明（GUID、vtable 顺序、参数类型与封送）与方法实现，并用 `tests/ComContract.cs`、`tests/ComBoundaryTests.cs`、`tests/BoundaryTests.cs` 做进程内与跨进程双向验证。
 
 ## 1. 接口标识与方法顺序
 
@@ -12,7 +12,7 @@
 | `IPersistFile` | `0000010B-0000-0000-C000-000000000046` | 一致 |
 | `IViewObject2` | `00000127-0000-0000-C000-000000000046` | `IViewObject` 6 个方法 + `GetExtent` 一致 |
 | `IDataObject` | `0000010E-0000-0000-C000-000000000046` | 一致 |
-| `IOleWindow` / `IOleInPlaceObject` / `IOleInPlaceActiveObject` / `IOleInPlaceSite` / `IOleClientSite` | `00000114` / `00000113` / `00000117` / `00000119` / `00000118` | 一致 |
+| `IOleInPlaceObject` / `IOleInPlaceActiveObject` / `IOleInPlaceSite` / `IOleClientSite` | `00000113` / `00000117` / `00000119` / `00000118` | 一致（未使用的 `IOleWindow` 声明已删除） |
 | `IAdviseSink` / `IEnumFORMATETC` / `IEnumOLEVERB` | `0000010F` / `00000103` / `00000104` | 一致 |
 | `IStorage` / `IStream` | `0000000B` / `0000000C` | 一致 |
 
@@ -39,6 +39,17 @@
 - **`IOleObject::GetMoniker`**：链接相关可选方法；无 moniker 时对 `OLEGETMONIKER_ONLYIFTHERE` 返回 `S_OK` + NULL，其余返回 `MK_E_UNAVAILABLE`。
 - **`IOleObject::EnumAdvise` / `IDataObject::EnumDAdvise`**：声明 `OLE_E_ADVISENOTSUPPORTED`（已实现 Advise 协议，不提供连接枚举器）。
 - **`IPersistStorage::Save` 写入 CLSID**：`OleSave` 通常负责写 CLSID，但直接调用 `Save` 的容器也存在；多写一次 `WriteClassStg` 幂等且无害。
+
+## 3.1 2027-01-02 代码审核修正
+
+- `IViewObject::Draw` 末参数 `dwContinue` 由 `uint` 改为 `UIntPtr`（`oleidl.h` 为 `ULONG_PTR`）。
+- `IStream::Seek` 的 `plibNewPosition` 改为 `out ulong`；`IStream::CopyTo` 的 `pcbRead`/`pcbWritten` 改为 `out ulong`（`ULARGE_INTEGER` 为 8 字节）。
+- `IOleInPlaceSite::GetWindowContext` 的 `lpFrameInfo` 改为 `ref`（`[in,out]`）；`Scroll` 改为按值传入 `SIZE scrollExtant`。
+- `IOleObject::GetMoniker` 仅对 `OLEGETMONIKER_ONLYIFTHERE (1)` 返回 `S_OK + NULL`，其余（含 `UNASSIGN=3`）返回 `MK_E_UNAVAILABLE`。
+- `IOleObject::DoVerb` 将 `EditorWindow.Open` 与 `OnShowWindow(true)` 纳入 `try/catch`，去掉不可达的 `try`。
+- `OLEMISC` 常量按 `oleidl.h` 更正命名：删除未使用且不存在的 `OLEMISC_INSERTABLE`/`OLEMISC_RECOMPOSEONRESIZE`，`0x20000`/`0x80000` 更正为 `OLEMISC_SETCLIENTSITEFIRST`/`OLEMISC_IGNOREACTIVATEWHENVISIBLE`，保留 `GetMiscStatus` 数值 `655376` 不变。
+- 删除未使用的 `BITMAPINFO`/`BITMAPINFOHEADER`/`IOleWindow` 声明与 `EmfToWmf` 调试日志；`IDataObject::DAdvise`/`IViewObject2::SetAdvise` 的 `pAdvSink` 保持 `IntPtr` 并在实现内 `Marshal.GetObjectForIUnknown` 包装（指针宽度与 `IAdviseSink*` ABI 相同）。
+- 测试同步更新并新增 `GetMoniker(UNASSIGN)` 断言。
 
 ## 4. 验证
 

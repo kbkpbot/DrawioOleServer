@@ -55,9 +55,6 @@ if ($Target -in @('Tests', 'All')) {
   if ($LASTEXITCODE -ne 0) { throw 'Tests build failed' }
 }
 if ($Target -in @('Handler', 'All')) {
-  $vs = Find-VisualStudio
-  $msvc = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC') -Directory |
-    Sort-Object Name -Descending | Select-Object -First 1
   $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
   if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found: $vcvars" }
   $src = Join-Path $root 'src\OleHandler\DrawioOleHandler.cpp'

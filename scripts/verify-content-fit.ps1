@@ -34,11 +34,11 @@ public class ContentFitDpi {
 Add-Type -AssemblyName System.Drawing
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $root 'scripts\_test-run.ps1')
+. (Join-Path $root 'scripts\_sample.ps1')
 $dpi = [ContentFitDpi]::Dpi()
 $scale = $dpi / 192.0
 Write-Host "System DPI=$dpi (100% scaling = 96)"
-$file = Get-ChildItem (Join-Path $root '*.drawio') | Where-Object { $_.Length -gt 25000 } | Select-Object -First 1
-if (-not $file) { throw 'Train diagram not found' }
+$file = Get-Item (Get-SampleDiagram $root)
 $target = Join-Path $root 'out\content-fit.pptx'
 Invoke-SafeRemove @($target)
 
@@ -50,7 +50,7 @@ try {
   Start-Sleep -Seconds 2
   $shape.OLEFormat.Activate()
   for ($i=0; $i -lt 60 -and (Find-OleEditorWindow) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
-  $h = Find-OleEditorWindow()
+  $h = Find-OleEditorWindow
   if ($h -eq [IntPtr]::Zero) { throw 'Editor not found' }
   [ContentFitDpi]::MoveWindow($h, 0, 0, [int](1400*$scale), [int](880*$scale), $true) | Out-Null
   [ContentFitDpi]::SetForegroundWindow($h) | Out-Null

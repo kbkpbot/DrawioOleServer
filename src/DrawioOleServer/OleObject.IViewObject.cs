@@ -6,7 +6,7 @@ namespace DrawioOleServer
     partial class DrawioOleObject
     {
         // --- IViewObject2 ---
-        public int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, uint dwContinue)
+        public int Draw(uint dwDrawAspect, int lindex, IntPtr pvAspect, IntPtr ptd, IntPtr hdcTargetDev, IntPtr hdcDraw, IntPtr lprcBounds, IntPtr lprcWBounds, IntPtr pfnContinue, UIntPtr dwContinue)
         {
             Program.NoteActivity();
             Program.LogWrite("IViewObject.Draw aspect=" + dwDrawAspect + " ptd=" + (ptd != IntPtr.Zero) +

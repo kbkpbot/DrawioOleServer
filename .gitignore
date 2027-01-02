@@ -13,4 +13,6 @@ obj/
 *.pptx
 *.docx
 !fixtures/word-reactivate.docx
+*.vsdx
+!fixtures/*.drawio
 *.miora
