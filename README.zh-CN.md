@@ -31,7 +31,7 @@
 
 ## 从 Release ZIP 安装（推荐）
 
-从 [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.3.2) 下载 `DrawioOleServer-v1.3.2-win-x64.zip`，解压后运行：
+从 [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.3.3) 下载 `DrawioOleServer-v1.3.3-win-x64.zip`，解压后运行：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
@@ -43,7 +43,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall
 ```
 
-> 注意：`v1.3.2` 是当前最新已发布 Release；本仓库主分支还包含 `v1.3.2` 之后的修复（Word 连续两次双击保存回流、Release ZIP 安装布局、COM 接口审核），尚未进入该发行包，请从当前源码构建或等待下一个版本。
 
 运行依赖：Windows 10/11 x64、.NET Framework 4.8、Microsoft Edge WebView2 Evergreen Runtime（不随包分发，缺失时需自行安装）。默认每用户安装不需要管理员权限。
 
@@ -65,7 +64,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-registry.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 ```
 
-本地生成发行 ZIP：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.2`。
+本地生成发行 ZIP：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.3`。
 
 `register.ps1` 在注册前备份已有的 `.drawio` 文件关联，卸载时原样恢复。
 

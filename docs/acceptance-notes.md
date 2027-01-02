@@ -90,6 +90,12 @@
 - **文档整理**：中英文 README 补 Word 插入/激活截图并更新已知限制（Word 已通过、`--disable-gpu-sandbox` 兼容说明）；可行性报告加历史定位说明；验收记录消除过时的 Word 失败待办表述。
 - **验证**：`build.ps1 -Target All` 零告警；`Invoke-TestSuite @('all')` 9 套件 `ALL PASS`（42s）；`scripts/acceptance.ps1` → `ACCEPTANCE PASS`（4m50s）。
 
+## 2027-01-02 v1.3.3 发布
+
+- tag `v1.3.3`，GitHub Release「v1.3.3 — Word 连续两次双击保存修复与接口/安装审核」，附带 `DrawioOleServer-v1.3.3-win-x64.zip`（35.8 MB，37577505 B，3106 entries，SHA256 `50CF381B9F6C357CDDCE9D75D40503A12A8FB9E6442C14EF3639F2318057B10A`）。
+- 主要内容：修复 Word 连续两次双击激活保存写回为空（`41790b8`）；支持 Word 右键 Open 自定义动词 `Verb\1`（`a79bbcb`）；COM 接口参数审核与 OLEMISC 命名/安装布局/脚本/测试夹具审查清理（`4af2082`）；自定义 in-process handler 保持默认不启用。
+- 中英文 README 与 `docs/AGENT-HANDOVER.md` 安装链接/打包命令已同步至 v1.3.3；实际解压 ZIP 后执行 `scripts\install.ps1 -Dest <temp>` 安装/卸载验证通过（`REGISTRY OK`，随后恢复 HKCU 指向 `out` 构建）。
+
 ## 2027-01-01 v1.3.2 发布
 
 - tag `v1.3.2`，GitHub Release「v1.3.2 — 修复 DPI 缩放下预览丢失细线/曲线/虚线」，附带 `DrawioOleServer-v1.3.2-win-x64.zip`。

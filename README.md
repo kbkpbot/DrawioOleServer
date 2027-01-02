@@ -31,7 +31,7 @@ An out-of-process Windows OLE local server that embeds draw.io diagrams into Wor
 
 ## Install from the release ZIP (recommended)
 
-Download `DrawioOleServer-v1.3.2-win-x64.zip` from [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.3.2), extract it, then run:
+Download `DrawioOleServer-v1.3.3-win-x64.zip` from [Releases](https://github.com/kbkpbot/DrawioOleServer/releases/tag/v1.3.3), extract it, then run:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
@@ -43,7 +43,6 @@ To uninstall (restores the previous `.drawio` association):
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall
 ```
 
-> Note: `v1.3.2` is the latest published Release. This checkout contains post-`v1.3.2` fixes (Word repeated double-click save-back, release ZIP installer layout, COM interface audit) that are not yet in that release artifact; build from this checkout or wait for the next release to get them.
 
 Requirements at runtime: Windows 10/11 x64, .NET Framework 4.8, and the **Microsoft Edge WebView2 Evergreen Runtime** (not redistributed; install it if missing). No administrator rights are needed for the default per-user install.
 
@@ -65,7 +64,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-registry.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 ```
 
-To create a release ZIP locally: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.2`.
+To create a release ZIP locally: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.3`.
 
 `register.ps1` backs up the existing `.drawio` file association before registering and restores it exactly on uninstall.
 

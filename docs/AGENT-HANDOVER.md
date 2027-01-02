@@ -10,7 +10,7 @@
 
 当前仓库状态：
 
-- 分支 `main`，`origin = git@github.com:kbkpbot/DrawioOleServer.git`；已发布 GitHub Release `v1.3.2`（含 `DrawioOleServer-v1.3.2-win-x64.zip`），后续修复持续推送至 `main`。
+- 分支 `main`，`origin = git@github.com:kbkpbot/DrawioOleServer.git`；已发布 GitHub Release `v1.3.3`（含 `DrawioOleServer-v1.3.3-win-x64.zip`），后续修复持续推送至 `main`。
 - 最近提交：`41790b8`（修复 Word 连续两次双击激活保存写回为空）、`a79bbcb`（支持 Word 右键 Open 发送的注册表自定义动词 1）、`64094cf`（自定义 in-process OLE handler 实验，默认不启用）；更早包括 `2ced28c`（恢复 Word 由文件创建双击激活的 diagram XML）、`478d3d6`（规避 Word COM SaveAs2 挂起）等。
 - `.gitignore` 忽略 `vendor/`、`webapp/`、`out/`、`*.drawio`、`*.pptx`、`*.docx`、`*.vsdx`、`.workbuddy/`；仅 `fixtures/word-reactivate.docx` 与 `fixtures/*.drawio`（`fixtures/sample.drawio`、`fixtures/drawio-export.svg`）作为测试夹具跟踪。
 - **验证边界（2027-01-02）**：9 个单元测试套件 `ALL PASS`（`ComContract`、`ComBoundaryTests`、`BoundaryTests`、`StorageTests`、`PreviewTests`、`EditorTests`、`PersistFileTests`、`ReopenTests`、`EditPropagationTests`，`DRAWIO_OLE_DIAG=1` 约 10 秒）；`scripts/acceptance.ps1` 全量回归 `ACCEPTANCE PASS`（479 秒，含 PowerPoint/WPS 集成、关闭重开、点 X 是/否/取消、编辑传播、离线流量实证、Word 连续两次双击保存、Excel/WPS 表格/文字、无服务器查看，详见 `docs/acceptance-notes.md`）。
@@ -118,7 +118,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Machine [-Dest D:\Apps\DrawioOleServer]
 
 # 生成本地 ZIP 发行包
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.2
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-release.ps1 -Version v1.3.3
 ```
 
 构建环境：Windows、VS 2022（任意版本，由 `vswhere` 自动发现 Roslyn `csc.exe`）、.NET Framework 4.7.2+ 引用程序集、Python 3（解包 `app.asar`）、draw.io Desktop、WebView2 Evergreen Runtime。
