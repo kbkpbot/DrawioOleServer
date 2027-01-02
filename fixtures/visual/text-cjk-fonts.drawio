@@ -1,0 +1,16 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="visual-test" version="33.0.9" type="device">
+  <diagram id="vis-text-cjk-fonts" name="text-cjk-fonts">
+    <mxGraphModel dx="1000" dy="700" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="420" pageHeight="300" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t1" value="微软雅黑：系统设置" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=20;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="15" width="380" height="36" as="geometry"/></mxCell>
+        <mxCell id="t2" value="宋体：系统设置" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=20;fontFamily=SimSun;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="55" width="380" height="36" as="geometry"/></mxCell>
+        <mxCell id="t3" value="黑体：系统设置" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=20;fontFamily=SimHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="95" width="380" height="36" as="geometry"/></mxCell>
+        <mxCell id="t4" value="楷体：系统设置" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=20;fontFamily=KaiTi;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="135" width="380" height="36" as="geometry"/></mxCell>
+        <mxCell id="t5" value="仿宋：系统设置" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=20;fontFamily=FangSong;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="175" width="380" height="36" as="geometry"/></mxCell>
+        <mxCell id="t6" value="等线：系统设置" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=20;fontFamily=DengXian;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="215" width="380" height="36" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

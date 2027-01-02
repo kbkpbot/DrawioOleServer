@@ -1,0 +1,17 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="visual-test" version="33.0.9" type="device">
+  <diagram id="vis-text-size-small-large" name="text-size-small-large">
+    <mxGraphModel dx="1000" dy="700" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="420" pageHeight="300" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t1" value="9px 系统 Small" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=9;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="15" width="380" height="20" as="geometry"/></mxCell>
+        <mxCell id="t2" value="10px 系统 Small" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=10;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="38" width="380" height="22" as="geometry"/></mxCell>
+        <mxCell id="t3" value="11px 系统 Small" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="63" width="380" height="24" as="geometry"/></mxCell>
+        <mxCell id="t4" value="12px 系统 Small" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=12;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="90" width="380" height="26" as="geometry"/></mxCell>
+        <mxCell id="t5" value="24px 系统 Large" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=24;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="125" width="380" height="40" as="geometry"/></mxCell>
+        <mxCell id="t6" value="32px 系统 Large" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=32;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="172" width="380" height="50" as="geometry"/></mxCell>
+        <mxCell id="t7" value="40px 系统 Large" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=40;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="228" width="380" height="60" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

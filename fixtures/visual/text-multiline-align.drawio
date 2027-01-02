@@ -1,0 +1,15 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="visual-test" version="33.0.9" type="device">
+  <diagram id="vis-text-multiline-align" name="text-multiline-align">
+    <mxGraphModel dx="1000" dy="700" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="420" pageHeight="300" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t1" value="First line&lt;br&gt;Second line" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;align=left;verticalAlign=top;fontSize=16;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="30" width="120" height="90" as="geometry"/></mxCell>
+        <mxCell id="t2" value="First line&lt;br&gt;Second line" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;align=center;verticalAlign=middle;fontSize=16;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="150" y="30" width="120" height="90" as="geometry"/></mxCell>
+        <mxCell id="t3" value="First line&lt;br&gt;Second line" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;align=right;verticalAlign=bottom;fontSize=16;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="280" y="30" width="120" height="90" as="geometry"/></mxCell>
+        <mxCell id="t4" value="Long wrapped text across multiple lines in center" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=#b85450;fillColor=#f8cecc;align=center;verticalAlign=middle;fontSize=16;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="60" y="155" width="140" height="90" as="geometry"/></mxCell>
+        <mxCell id="t5" value="居中文字&lt;br&gt;第二行" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=#82b366;fillColor=#d5e8d4;align=center;verticalAlign=middle;fontSize=16;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="240" y="155" width="120" height="90" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

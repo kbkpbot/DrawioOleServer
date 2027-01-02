@@ -320,12 +320,21 @@ namespace DrawioOleServer
                     text.SetAttributeValue("font-weight", "bold");
                     continue;
                 }
+                text.SetAttributeValue("font-weight", "normal");
+                text.SetAttributeValue(XNamespace.Xml + "space", "preserve");
                 text.RemoveNodes();
                 foreach (var run in runs)
                 {
-                    var tspan = new XElement(text.Name.Namespace + "tspan",
-                        new XAttribute("font-weight", run.Bold ? "bold" : "normal"), run.Text);
-                    text.Add(tspan);
+                    if (run.Bold)
+                    {
+                        var tspan = new XElement(text.Name.Namespace + "tspan",
+                            new XAttribute("font-weight", "bold"), run.Text);
+                        text.Add(tspan);
+                    }
+                    else
+                    {
+                        text.Add(new XText(run.Text));
+                    }
                 }
             }
         }

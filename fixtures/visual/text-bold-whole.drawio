@@ -1,0 +1,15 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="visual-test" version="33.0.9" type="device">
+  <diagram id="vis-text-bold-whole" name="text-bold-whole">
+    <mxGraphModel dx="1000" dy="700" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="420" pageHeight="300" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="t1" value="System 系统 常规" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=24;fontFamily=Microsoft YaHei;fontStyle=0;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="15" width="380" height="42" as="geometry"/></mxCell>
+        <mxCell id="t2" value="System 系统 加粗" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=24;fontFamily=Microsoft YaHei;fontStyle=1;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="65" width="380" height="42" as="geometry"/></mxCell>
+        <mxCell id="t3" value="Helvetica Regular 123" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=24;fontFamily=Helvetica;fontStyle=0;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="120" width="380" height="42" as="geometry"/></mxCell>
+        <mxCell id="t4" value="Helvetica Bold 123" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=24;fontFamily=Helvetica;fontStyle=1;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="170" width="380" height="42" as="geometry"/></mxCell>
+        <mxCell id="t5" value="Arial Bold ABC" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=24;fontFamily=Arial;fontStyle=1;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="20" y="220" width="380" height="42" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

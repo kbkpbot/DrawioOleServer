@@ -1,0 +1,13 @@
+<mxfile host="app.diagrams.net" modified="2027-01-02T00:00:00.000Z" agent="visual-test" version="33.0.9" type="device">
+  <diagram id="vis-images-datauri" name="images-datauri">
+    <mxGraphModel dx="1000" dy="700" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="420" pageHeight="300" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="img1" value="" style="shape=image;verticalLabelPosition=bottom;verticalAlign=top;imageAspect=0;aspect=fixed;image=data:image/png,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAUSURBVChTY7imrvEfHx4RCjT+AwCZookBDslg7QAAAABJRU5ErkJggg==;" vertex="1" parent="1"><mxGeometry x="40" y="30" width="140" height="100" as="geometry"/></mxCell>
+        <mxCell id="img2" value="" style="shape=image;verticalLabelPosition=bottom;verticalAlign=top;imageAspect=1;aspect=fixed;image=data:image/png,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAUSURBVChTY5Av3/IfHx4RCrb8BwASzZJBPxM8iQAAAABJRU5ErkJggg==;" vertex="1" parent="1"><mxGeometry x="240" y="30" width="100" height="100" as="geometry"/></mxCell>
+        <mxCell id="t1" value="data URI image scaling" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=16;fontFamily=Microsoft YaHei;fontColor=#222222;" vertex="1" parent="1"><mxGeometry x="80" y="175" width="240" height="50" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

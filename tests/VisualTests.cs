@@ -51,7 +51,21 @@ static class VisualTests
         new VisualCase { Id = "gradients", Name = "渐变", File = "visual/gradients.drawio",
             Description = "线性/径向/方向渐变填充与描边" },
         new VisualCase { Id = "stroke-styles", Name = "线型线帽", File = "visual/stroke-styles.drawio",
-            Description = "多种虚线模式、粗线宽、圆角与虚线形状描边" }
+            Description = "多种虚线模式、粗线宽、圆角与虚线形状描边" },
+        new VisualCase { Id = "text-latin", Name = "拉丁字体", File = "visual/text-latin.drawio",
+            Description = "Helvetica/Arial/Times New Roman/Courier New/Verdana/Tahoma 字体映射" },
+        new VisualCase { Id = "text-cjk-fonts", Name = "中文字体", File = "visual/text-cjk-fonts.drawio",
+            Description = "微软雅黑/宋体/黑体/楷体/仿宋/等线本地化字体映射" },
+        new VisualCase { Id = "text-multiline-align", Name = "多行对齐", File = "visual/text-multiline-align.drawio",
+            Description = "自动换行、多行文本、左右对齐与垂直对齐" },
+        new VisualCase { Id = "text-bold-whole", Name = "整格加粗", File = "visual/text-bold-whole.drawio",
+            Description = "整格 fontStyle=1 的中英文粗体与常规并排对比" },
+        new VisualCase { Id = "text-bold-rich", Name = "富文本加粗", File = "visual/text-bold-rich.drawio",
+            Description = "HTML b/strong/span font-weight 整段与局部加粗" },
+        new VisualCase { Id = "text-size-small-large", Name = "字号跨度", File = "visual/text-size-small-large.drawio",
+            Description = "9~12px 小字号与 24~40px 大字号" },
+        new VisualCase { Id = "images-datauri", Name = "嵌入图片", File = "visual/images-datauri.drawio",
+            Description = "data URI 图片与等比/固定缩放" }
     };
 
     static readonly double[] GaussianKernel = MakeGaussianKernel();

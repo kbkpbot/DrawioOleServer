@@ -9,6 +9,25 @@ using DrawioOleServer;
 
 static class PreviewTests
 {
+    static int MeasureDarkWidth(Svg.SvgDocument doc, int w, int h)
+    {
+        using (var bmp = new Bitmap(w, h))
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.White);
+            doc.Draw(g, new SizeF(w, h));
+            int minX = int.MaxValue, maxX = -1;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    if (bmp.GetPixel(x, y).R < 128)
+                    {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                    }
+            return maxX >= minX ? maxX - minX + 1 : 0;
+        }
+    }
+
     public static int Run()
     {
         PreviewSelfCheck.VerifyDependencies();
@@ -179,6 +198,22 @@ static class PreviewTests
                 boldSpan = true;
         }
         RunTests.Assert(boldSpan, "Rich-text partial bold becomes a bold tspan");
+
+        // Regression: splitting rich-text runs into tspans must preserve surrounding spaces.
+        string richSpaceSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"60\" viewBox=\"0 0 300 60\">" +
+            "<switch><foreignObject width=\"100%\" height=\"100%\"><div xmlns=\"http://www.w3.org/1999/xhtml\">" +
+            "<div style=\"font-size: 24px; font-family: 'Microsoft YaHei';\">Normal <b>Bold</b> Normal</div>" +
+            "</div></foreignObject>" +
+            "<text x=\"10\" y=\"40\" fill=\"#222222\" font-family=\"'Microsoft YaHei'\" font-size=\"24px\">Normal Bold Normal</text></switch></svg>";
+        string plainSpaceSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"60\" viewBox=\"0 0 300 60\">" +
+            "<text x=\"10\" y=\"40\" fill=\"#222222\" font-family=\"'Microsoft YaHei'\" font-size=\"24px\">Normal Bold Normal</text></svg>";
+        int sw, sh, tw, th;
+        var richSpaceDoc = SvgNetPreviewConverter.PreprocessSvg(richSpaceSvg, out sw, out sh);
+        var plainSpaceDoc = SvgNetPreviewConverter.PreprocessSvg(plainSpaceSvg, out tw, out th);
+        int richW = MeasureDarkWidth(richSpaceDoc, sw, sh);
+        int plainW = MeasureDarkWidth(plainSpaceDoc, tw, th);
+        RunTests.Assert(richW >= plainW - 1,
+            "Rich-text partial bold preserves spaces (rich " + richW + " vs plain " + plainW + ")");
         Console.WriteLine("  OK rich-text HTML bold preserved in SVG preview");
 
         // Regression: negative viewBox origin must be preserved, not clipped to (0,0)
