@@ -64,6 +64,7 @@ function Run-Step([string]$rel) {
 try {
   Run-Step 'scripts\setup-dependencies.ps1'
   Run-Step 'build.ps1'
+  Invoke-TestSuite -exeArgs @('visual') -timeoutSec 300
   Run-Step 'scripts\verify-offline.ps1'
   Run-Step 'scripts\register.ps1'
   Run-Step 'scripts\verify-registry.ps1'
@@ -71,7 +72,6 @@ try {
   # DRAWIO_OLE_DIAG=1 and Chromium writes its net-log for content verification.
   Run-Step 'scripts\verify-offline-traffic.ps1'
   Run-Step 'scripts\test-clipboard.ps1'
-  . (Join-Path $root 'scripts\_test-run.ps1')
   . (Join-Path $root 'scripts\_sample.ps1')
   Invoke-TestSuite @('editprop')
   Run-Step 'scripts\test-ppt.ps1'

@@ -42,6 +42,14 @@ public class OleEditorFinder {
   return [OleEditorFinder]::Find()
 }
 
+function Stop-ProcessTree([int]$ProcessId) {
+  $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$ProcessId" -ErrorAction SilentlyContinue)
+  foreach ($child in $children) {
+    Stop-ProcessTree -ProcessId $child.ProcessId
+  }
+  Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
+}
+
 function Invoke-TestSuite([string[]]$exeArgs, [int]$timeoutSec = 180) {
   $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
   $exe = Join-Path $root 'out\DrawioOleServer.Tests.exe'
@@ -60,10 +68,11 @@ function Invoke-TestSuite([string[]]$exeArgs, [int]$timeoutSec = 180) {
   $env:DRAWIO_OLE_DIAG = '1' # enables __oleEditorUi test hook and JS error forwarding
   try {
     $p = [System.Diagnostics.Process]::Start($psi)
+    $global:LastTestProcessId = $p.Id
     $stdoutTask = $p.StandardOutput.ReadToEndAsync()
     $stderrTask = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit($timeoutSec * 1000)) {
-      $p.Kill()
+      Stop-ProcessTree -ProcessId $p.Id
       $p.WaitForExit(5000) | Out-Null
       Get-CimInstance Win32_Process -Filter "Name='DrawioOleServer.exe'" |
         Where-Object { $before -notcontains $_.ProcessId } |
