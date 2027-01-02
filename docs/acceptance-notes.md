@@ -3,13 +3,13 @@
 ## 2027-01-02 SVG vs EMF 视觉回归门禁
 
 - **套件入口**：`DrawioOleServer.Tests.exe visual`（`tests/VisualTests.cs`）与纯 ASCII 包装脚本 `scripts\test-visual.ps1`；`scripts\acceptance.ps1` 在 `build.ps1` 后调用 `Invoke-TestSuite -exeArgs @('visual') -timeoutSec 300` 作为自动门禁，不进入 `DrawioOleServer.Tests.exe all`。
-- **夹具与指标**：`fixtures/visual/` 下 18 个细粒度 `.drawio` 夹具 + 现有 `fixtures/sample.drawio`，共 19 个用例。参考图由隐藏 WebView2/draw.io 导出 PNG 并合成白底；同一 SVG 经 `SvgNetPreviewConverter` 转真矢量 EMF 后用 `PlayEnhMetaFile` 按参考 PNG 尺寸回放。判定使用像素差异率（`PixelTolerance=32`）+ 11×11 高斯 SSIM，每用例阈值集中在 `tests/VisualTests.cs` 的 `Cases`；校准按实测基线公式 `MaxDiffRatio = d + max(0.002, 0.04*d)`、`MinSsim = s - max(0.005, 0.01*s)`。
+- **夹具与指标**：`fixtures/visual/` 下 19 个细粒度 `.drawio` 夹具 + 现有 `fixtures/sample.drawio`，共 20 个用例（新增 `text-cjk-extended` 覆盖常见中文字体：微软雅黑 Light/UI/UI Light、微软正黑体及 Light/UI、新宋体、等线 Light、幼圆、隶书、华文宋体/楷体/仿宋/中宋/细黑/新魏/行楷/隶书/彩云/琥珀、方正舒体/姚体；实测 `diff=0.076782`、`SSIM=0.797846`，阈值 `0.0799/0.790`）。参考图由隐藏 WebView2/draw.io 导出 PNG 并合成白底；同一 SVG 经 `SvgNetPreviewConverter` 转真矢量 EMF 后用 `PlayEnhMetaFile` 按参考 PNG 尺寸回放。判定使用像素差异率（`PixelTolerance=32`）+ 11×11 高斯 SSIM，每用例阈值集中在 `tests/VisualTests.cs` 的 `Cases`；校准按实测基线公式 `MaxDiffRatio = d + max(0.002, 0.04*d)`、`MinSsim = s - max(0.005, 0.01*s)`。
 - **报告产物**：`out\visual-report\summary.txt` 与每用例 `reference.png`/`emf.png`/`diff.png`/`compare.png`/`metrics.txt`（不纳入版本库）。
-- **实跑结果**：`scripts\test-visual.ps1` 退出码 0，19/19 PASS、`RESULT: PASS`；本次定向运行 `DrawioOleServer.Tests.exe all` 输出 `ALL PASS`；已确认无残留测试 WebView2 进程。按项目约定未运行完整 `scripts\acceptance.ps1`。
+- **实跑结果**：`scripts\test-visual.ps1` 退出码 0，20/20 PASS、`RESULT: PASS`；本次定向运行 `DrawioOleServer.Tests.exe all` 输出 `ALL PASS`；已确认无残留测试 WebView2 进程。按项目约定未运行完整 `scripts\acceptance.ps1`。
 - **负向验证**（确认阈值不过松，验证后均已恢复代码并重跑通过）：
   - 关闭 `PromoteHtmlTextFormatting()`：`text-bold-rich` FAIL（diff=0.091689 > 0.088000），退出码 1；
-  - 关闭 `NormalizeAdaptiveColors()`：19/19 FAIL（`colors-adaptive` diff=0.526445、ssim=0.4448 等），退出码 19；
-  - 关闭 `RegisterLocalizedFonts()`：5 个用例 FAIL（`text-cjk-fonts`、`text-bold-whole`、`text-bold-rich`、`shapes-overlap`、`images-datauri`），退出码 5。
+  - 关闭 `NormalizeAdaptiveColors()`：20/20 FAIL（`colors-adaptive` diff=0.526445、ssim=0.4448 等），退出码 20；
+  - 关闭 `RegisterLocalizedFonts()`：6 个用例 FAIL（`text-cjk-fonts`、`text-cjk-extended` diff=0.105367/ssim=0.7042、`text-bold-whole`、`text-bold-rich`、`shapes-overlap`、`images-datauri`），退出码 6。
 - **夹具暴露并修复的问题**：富文本局部加粗原来拆成逐 run 的 `<tspan>` 后空格丢失；已改为 `xml:space="preserve"` + 普通文本节点 + 加粗 `<tspan>`，并新增 `PreviewTests` 富文本空格回归断言。`images-datauri` 夹具现包含缩放纯色 PNG、高分辨率多色 PNG 与 `image/svg+xml` data URI 图片，验证嵌入、位置与缩放；Chromium PNG 对图像边缘的平滑重采样与 GDI+ EMF 回放仍存在已知差异（`diff=0.054793`、`SSIM=0.9049`，阈值相应校准为 `0.0570/0.896`）。
 
 ## 自动化验收（`scripts/acceptance.ps1`）
